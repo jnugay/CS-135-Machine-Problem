@@ -110,6 +110,10 @@ main_command: # loop for user input in game
     bltz a0, main_quit # input ended without a Q
     li t0, 32 # space
     ble a0, t0, main_command # skip spaces and new lines
+    li t0, 97 # 'a', where lowercase letters start
+    blt a0, t0, main_check_command # already a capital
+    addi a0, a0, -32 # lowercase to capital
+main_check_command:
     li t0, 81 # 'Q' is for quit
     beq a0, t0, main_quit
     # TODO 1.2
