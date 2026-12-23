@@ -85,21 +85,21 @@ One value per line:
 
 1.1 Board input and output (10)
 
-- [ ] Read N, seed, spawn flag, and N² cells
-- [ ] Accept an optional `0` before N
-- [ ] Exit with an error if the input is invalid
-- [ ] Find any cell with `base + 4(rN + c)`
-- [ ] Print `SCORE: <score>` and the board, using `.`, `#`, and `@`
-- [ ] Read commands, skipping spaces and new lines
-- [ ] `Q` prints only `FINAL SCORE: <score>`, then exits
+- [x] Read N, seed, spawn flag, and N² cells
+- [x] Accept an optional `0` before N
+- [x] Exit with an error if the input is invalid
+- [x] Find any cell with `base + 4(rN + c)`
+- [x] Print `SCORE: <score>` and the board, using `.`, `#`, and `@`
+- [x] Read commands, skipping spaces and new lines
+- [x] `Q` prints only `FINAL SCORE: <score>`, then exits
 
 1.2 Sliding without merging (10)
 
-- [ ] `A` left
-- [ ] `D` right
-- [ ] `W` up
-- [ ] `S` down
-- [ ] A move that changes nothing keeps the score and still prints the board
+- [x] `A` left
+- [x] `D` right
+- [x] `W` up
+- [x] `S` down
+- [x] A move that changes nothing keeps the score and still prints the board
 
 1.3 Merging and score (15)
 
