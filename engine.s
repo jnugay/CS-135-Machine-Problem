@@ -1,4 +1,5 @@
 # engine.s: sliding, merging and moves
+# included by main.s, do not run this file on its own
 
 .text
 
@@ -6,22 +7,25 @@
 slide_line: # slide one line toward index 0
 # in : a0 = line address, a1 = N
 # out: a0 = points, a1 = 1 if the line changed, else 0
-# FOR Stack frame documentation: no frame because only uses a and t registers
+# FOR Stack frame documentation: no frame (calls nothing, uses only a and t registers)
     mv t0, a0 # t0 = address of the cell being read
     mv t1, a0 # t1 = address of the next free spot
     mv t2, a1 # t2 = cells left to read
-    li a0, 0 # points, updating will be done at 1.3
+    li a0, 0 # points
     li a1, 0 # changed = 0
+    li t4, 0 # t4 = value of the last placed tile (0 = none)
 
 slide_line_loop:
     lw t3, 0(t0) # t3 = cell value
     beqz t3, slide_line_next # skip empty cells
+    beq t3, t4, slide_line_merge # same as the last tile
     beq t0, t1, slide_line_placed # already in the right spot
     sw t3, 0(t1) # move the tile
-    sw zero, 0(t0) # empty old spot
+    sw zero, 0(t0) # empty its old spot
     li a1, 1 # changed = 1
 
 slide_line_placed:
+    mv t4, t3 # remember this tile
     addi t1, t1, 4 # that spot is taken, go to the next one
 
 slide_line_next:
@@ -30,11 +34,20 @@ slide_line_next:
     bnez t2, slide_line_loop
     ret
 
+slide_line_merge: # given the last placed tile is at -4(t1)
+    add t3, t3, t3 # double the value
+    sw t3, -4(t1) # save it over the last placed tile
+    sw zero, 0(t0) # empty cell being read
+    add a0, a0, t3 # points = points + new value
+    li a1, 1 # changed = 1
+    li t4, 0 # this tile can't merge again
+    j slide_line_next
+
 .globl transform_board
 transform_board: # change the board in place
 # in : a0 = board address, a1 = N, a2 = op (0 transpose, 1 reverse each row)
 # out: nothing
-# FOR Stack frame documentation: no frame because only uses a and t registers
+# FOR Stack frame documentation: no frame (calls nothing, uses only a and t registers)
     slli t6, a1, 2 # t6 = bytes in one row
     bnez a2, transform_board_reverse
 
@@ -127,7 +140,7 @@ make_move_row: # slide every row left
     addi s5, s5, 1
     blt s5, s1, make_move_row
 
-    # undo the transform, in the opposite order
+    # turn board back, in the opposite order
     li t0, 1
     beq s2, t0, make_move_done # A
     beqz s2, make_move_transpose_back # W
@@ -137,7 +150,7 @@ make_move_row: # slide every row left
     jal ra, transform_board
     li t0, 3
     beq s2, t0, make_move_done # D
-    
+
 make_move_transpose_back:
     mv a0, s0
     mv a1, s1

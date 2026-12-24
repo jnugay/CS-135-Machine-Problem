@@ -116,7 +116,31 @@ main_command: # loop for user input in game
 main_check_command:
     li t0, 81 # 'Q' is for quit
     beq a0, t0, main_quit
-    # TODO 1.2
+
+    li a2, 0 # a2 = direction for make_move
+    li t0, 87 # 'W'
+    beq a0, t0, main_move
+    li a2, 1
+    li t0, 65 # 'A'
+    beq a0, t0, main_move
+    li a2, 2
+    li t0, 83 # 'S'
+    beq a0, t0, main_move
+    li a2, 3
+    li t0, 68 # 'D'
+    beq a0, t0, main_move
+    j main_command # ignore any other letter
+
+main_move:
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    jal ra, make_move # returns a0 = points, a1 = changed
+    la t0, score
+    lw t1, 0(t0)
+    add t1, t1, a0 # score = score + points
+    sw t1, 0(t0)
+    jal ra, print_state # print even if nothing moved
     j main_command
 
 main_quit:
@@ -228,7 +252,7 @@ print_state_next:
     addi sp, sp, 32
     ret
 
+.include "engine.s"
 # commented out because not needed yet
-# .include "engine.s"
 # .include "history.s"
 # .include "graphics.s"
