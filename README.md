@@ -103,11 +103,11 @@ One value per line:
 
 1.3 Merging and score (15)
 
-- [ ] Equal neighboring tiles merge
-- [ ] Each tile merges only once per move (`2 2 2 2` becomes `4 4 . .`)
-- [ ] Add each merged tile's value to the score
-- [ ] `slide_line` returns the points and a changed flag
-- [ ] `sample1` passes
+- [x] Equal neighboring tiles merge
+- [x] Each tile merges only once per move (`2 2 2 2` becomes `4 4 . .`)
+- [x] Add each merged tile's value to the score
+- [x] `slide_line` returns the points and a changed flag
+- [x] `sample1` passes
 
 **Checkpoint 2: full game rules (45 points)**
 
