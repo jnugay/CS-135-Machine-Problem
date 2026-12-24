@@ -41,7 +41,7 @@
 
 .data
 board_n: .word 0
-seed: .word 0
+seed: .word 1234567 #arbitrary integer != 0 
 spawn_mode: .word 0
 score: .word 0
 # 16 x 16 = 256 words , 256 x 4 = 1024 bytes
@@ -51,6 +51,9 @@ str_score: .asciz "SCORE: "
 str_final: .asciz "FINAL SCORE: "
 str_hint: .asciz "HINT: "
 str_error: .asciz "ERROR: invalid input!\n"
+
+str_game_over_banner: .asciz "GAME OVER\n"
+str_game_over_close: .asciz "No valid moves remaining.\n"
 
 .text
 .globl main
@@ -136,12 +139,54 @@ main_move:
     la t0, board_n
     lw a1, 0(t0)
     jal ra, make_move # returns a0 = points, a1 = changed
+    
     la t0, score
     lw t1, 0(t0)
     add t1, t1, a0 # score = score + points
     sw t1, 0(t0)
+    
+    #randomizer part
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    jal ra, spawn_tile
+    #a0: slot index
+    #a1: number (2 or 4)
+    beqz a1, main_move_check_over #Board is full, skip placement
+    
+    la t0, board_n
+    lw t0, 0(t0)
+    mul t0, t0, t0 # board size
+    la t1, board #current cell
+    
+main_place_loop:
+    lw t2, 0(t1) # current slot value
+    bnez t2, main_place_next #skip other characters
+    beqz a0, main_place_store #store if empty
+    addi a0, a0, -1 
+    
+main_place_next:
+    addi t1, t1, 4 #move to next slot
+    addi t0, t0, -1
+    bnez t0, main_place_loop #loop until found index slot
+
+main_place_store:
+    sw a1, 0(t1) #write 2 or 4 on the board
+    
+main_move_check_over:
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    jal ra, is_game_over #a0 = 1 is gameover, else 0
+    bnez a0, main_game_over
+    
     jal ra, print_state # print even if nothing moved
     j main_command
+    
+main_game_over:
+    jal ra, print_game_over
+    li a7, 10
+    ecall
 
 main_quit:
     la a0, str_final
@@ -232,7 +277,7 @@ print_state_portal:
     li a0, 64
 print_state_symbol:
     li a7, 11
-    ecall
+    ecall	
 
 print_state_next:
     addi s3, s3, 1
@@ -251,7 +296,179 @@ print_state_next:
     lw ra, 28(sp)
     addi sp, sp, 32
     ret
+   
+spawn_tile: # Randomizer that fills the empty slot after every valid turn
+# in : a0 = board address, a1 = board length
+# out: a0 = selected empty cell, a1 = tile value (2 or 4, or 0 if full)
+# FOR Stack frame documentation, 0 bytes:
+    mul t0, a1, a1 # board size aka num of cells to check
+    mv t1, a0 # starting cell
+    li t2, 0 # empty cell counter
+	
+spawn_tile_count_empty_loop:
+    lw t3, 0(t1) #cell value
+    bnez t3, spawn_tile_count_next #skip non empty
+    addi t2, t2, 1 
+	
+spawn_tile_count_next:
+    addi t1, t1, 4 # move to next cell
+    addi t0, t0, -1
+    bnez t0, spawn_tile_count_empty_loop
+	
+    bnez t2, spawn_tile_pick_slot_num #move to lcg
+    #else return no empty slots
+    li a0, 0
+    li a1, 0
+    ret
 
+spawn_tile_pick_slot_num:
+    la t0, seed #address of seed
+    lw t1, 0(t0) # seed value
+	
+    #LCG Formula
+    #Sk+1 = (1103515245 * Sk + 12345) mod 2^31
+    #Sk = seed
+    li t3, 1103515245
+    li t4, 12345
+	
+    #Generate S_1 for slot
+    mul t1, t1, t3 # 1103515245 * Sk
+    add t1, t1, t4 # _ + 12345
+    slli t1, t1, 1 # __ mod 2^31 
+    srli t1, t1, 1 # S_1 = t1
+	
+    remu t6, t1, t2 #t6 = chosen cell index
+	
+    #Generate S_2 for number
+    mul t1, t1, t3 #1103515245 * S_1
+    add t1, t1, t4 # _ + 12345
+    slli t1, t1, 1 # __ mod 2^31 
+    srli t1, t1, 1 #S_2 = t1
+	
+    sw t1, 0(t0) # new seed
+
+    li t4, 10
+    remu t5, t1, t4 # t5 = chosen number 
+    li a1, 2 # default tile = 2
+    bnez t5, spawn_tile_done # if (S_2 mod 10 != 0), keep 2
+    li a1, 4 # else set tile = 4
+	
+spawn_tile_done: #return results
+    mv a0, t6 
+    ret
+
+
+is_game_over:# Checks if there are no valid moves left
+# in : a0:board address, a1 = board length
+# out: a0 = result (1 if game over, 0 if not)
+# FOR Stack frame documentation, 1088 bytes board at offset 64)
+# 0 ra | 4 s0 | 8 s1 | 12 s2 | 16  s3 | 20-60 padding | 64-1087 board copy (16*16 = 256 words = 1024 bytes)
+
+    addi sp, sp, -1088
+    sw ra, 0(sp)
+    sw s0, 4(sp)
+    sw s1, 8(sp)
+    sw s2, 12(sp)
+    sw s3, 16(sp)
+    
+    #store address and board info in stack
+    mv s0, a0
+    mv s1, a1
+    mul s2, s1, s1
+    
+    #check board for empty cell
+    mv t0, s0 # current cell
+    mv t1, s2 # remaining cell counter
+    
+is_game_over_empty_loop:
+    lw t2, 0(t0) #value of current cell
+    beqz t2, is_game_over_false # empty cell - not game over
+    addi t0, t0, 4
+    addi t1, t1, -1
+    bnez t1, is_game_over_empty_loop
+
+    #board is full, check if there are any more valid moves
+    li s3, 0
+    
+is_game_over_direction_loop:
+    # copies cell from live board 
+    mv t0, s0 #start of live board
+    addi t1, sp, 64 # start of temp board
+    mv t2, s2 # left to copy
+    
+is_game_over_copy_loop:
+    lw t3, 0(t0) #copy
+    sw t3, 0(t1) #paste
+    addi t0, t0, 4
+    addi t1, t1, 4
+    addi t2, t2, -1
+    bnez t2, is_game_over_copy_loop #repeat for the whole board
+    
+    # test moves
+    addi a0, sp, 64 # address of temp board
+    mv a1, s1 # board length
+    mv a2, s3 # direction being tested WASD
+    jal ra, make_move #ao = points (not needed), a1 = changed (0 or 1)
+    bnez a1, is_game_over_false # if legal move => not game over
+    
+    # try next direction
+    addi s3, s3, 1
+    li t0, 4
+    blt s3, t0, is_game_over_direction_loop # loop for WASD
+    
+    # if all direction moves are invalid => game over
+    li a0, 1
+    j is_game_over_done
+    
+is_game_over_false:
+    li a0, 0 # return 0 = not game over
+    
+is_game_over_done:
+    #restore sp
+    lw s3, 16(sp)
+    lw s2, 12(sp)
+    lw s1, 8(sp)
+    lw s0, 4(sp)
+    lw ra, 0(sp)
+    addi sp, sp, 1088
+    ret
+    
+print_game_over:# Display banner, final board, final score, and a closing message
+# in : none | out: none
+# FOR Stack frame documentation, 16 bytes
+# 12 ra | 0-8 padding
+
+    addi sp, sp, -16
+    sw ra, 12(sp)
+    
+    la a0, str_game_over_banner #print banner
+    li a7, 4
+    ecall
+    
+    jal ra, print_state #print score and final board
+    
+    la a0, str_final
+    li a7, 4
+    ecall
+    la t0, score
+    lw a0, 0(t0)
+    li a7, 1
+    ecall
+    li a0, 10
+    li a7, 11
+    ecall
+    
+    la a0, str_game_over_close #closing message
+    li a7, 4
+    ecall
+    
+    #restore sp
+    lw ra, 12(sp)
+    addi sp, sp, 16
+    ret
+    
+    
+    
 .include "engine.s"
 # commented out because not needed yet
 # .include "history.s"
