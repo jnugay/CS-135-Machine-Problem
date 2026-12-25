@@ -1,11 +1,58 @@
+# Checkpoint 2.3
+
+# 9.1 End-to-End I/O Diff Check
+# Open in bash git(bash)
+
+# 1.1 Run for <sample1>
+#    export JAVA=java
+#    "$JAVA" -jar tools/rars1_6.jar ae1 se2 nc sm main.s <tests/sample1.in> sample1.out
+#    diff -u -B -w tests/sample1.expected sample1.out
+# PASSED
+
+# 1.2 Run for <sample2>
+#    export JAVA=java
+#    "$JAVA" -jar tools/rars1_6.jar ae1 se2 nc sm main.s <tests/sample2.in> sample2.out
+#    diff -u -B -w tests/sample2.expected sample2.out
+# PASSED
+
+# 1.3 Run for <sample3>
+#    export JAVA=java
+#    "$JAVA" -jar tools/rars1_6.jar ae1 se2 nc sm main.s <tests/sample3.in> sample3.out
+#    diff -u -B -w tests/sample3.expected sample3.out
+# DOES NOT PASS YET
+
+# 2. No output means it passed
+
+#---------------------------------------
+
+# 9.2. Calling-Convention and Stack Sanity Check(for slide_line)
+# 1. files are located in the same directory (cc_check.asm, main.s, engine.s, and tools/rars1_6.jar)
+# 2. Open bash (git bash) terminal in the directory
+# 3. Run
+#     export JAVA=java
+#    "$JAVA" -jar tools/rars1_6.jar ae1 se2 nc cc_check.asm main.s
+# 4. Should output "PASS: Calling convention preserved!"
+# PASSED
+
+# 9.3 Python Automated Regression Tests
+# 1. Run 
+#    export JAVA = java
+#    / usr / bin / python3 -m unittest discover -s tests -v
+# PYTHON FILE WHERE
+
+# 9.4 Additional Test Coverage Checklist
+
 .data
+
 .align 2
 test_row: .word 2, 2, 2, 2
 entry_sp: .word 0
 fail_msg: .asciz "FAIL: Calling convention violated!\n"
 pass_msg: .asciz "PASS: Calling convention preserved!\n"
+
 .text
     j cc_test
+    
 .globl cc_test
 cc_test:
     andi sp, sp, -16
@@ -26,6 +73,7 @@ cc_test:
     la a0, test_row
     li a1, 4
     jal ra, slide_line
+    
 cc_return:
     la t0, cc_return
     bne ra, t0, cc_fail
@@ -65,6 +113,7 @@ cc_return:
     ecall
     li a7, 10
     ecall
+    
 cc_fail:
     la a0, fail_msg
     li a7, 4

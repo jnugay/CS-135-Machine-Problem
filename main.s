@@ -140,10 +140,16 @@ main_move:
     lw a1, 0(t0)
     jal ra, make_move # returns a0 = points, a1 = changed
     
+    beqz a1, main_move_check_over #no op: skip score update and spawn
+    
     la t0, score
     lw t1, 0(t0)
     add t1, t1, a0 # score = score + points
     sw t1, 0(t0)
+    
+    la t0, spawn_mode
+    lw t0, 0(t0)
+    beqz t0, main_move_check_over # spawnding disabled
     
     #randomizer part
     la a0, board
