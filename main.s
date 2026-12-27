@@ -44,6 +44,10 @@ board_n: .word 0
 seed: .word 1234567 #arbitrary integer != 0 
 spawn_mode: .word 0
 score: .word 0
+undo_head: .word 0 # newest saved record in each list (0 = empty list)
+redo_head: .word 0
+.globl hist_free
+hist_free: .word 0 # old records that can be reused
 # 16 x 16 = 256 words , 256 x 4 = 1024 bytes
 board: .space 1024
 
@@ -132,20 +136,51 @@ main_check_command:
     li a2, 3
     li t0, 68 # 'D'
     beq a0, t0, main_move
+    li t0, 85 # 'U'
+    beq a0, t0, main_undo
+    li t0, 82 # 'R'
+    beq a0, t0, main_redo
     j main_command # ignore any other letter
 
+main_undo:
+    la s2, undo_head # s2 = list to go back to
+    la s3, redo_head # s3 = list that saves the current state
+    j main_history
+main_redo:
+    la s2, redo_head
+    la s3, undo_head
+main_history:
+    lw t0, 0(s2)
+    beqz t0, main_history_print # nothing to undo or redo
+    mv a0, s3
+    jal ra, push_snapshot # save the current state
+    mv a0, s2
+    jal ra, restore_linked_snapshot # go back to the saved state
+main_history_print:
+    jal ra, print_state # print even if nothing changed
+    j main_command
+
 main_move:
+    mv s2, a2 # s2 = direction
+    la a0, undo_head
+    jal ra, push_snapshot # save the state before the move, lowers sp
     la a0, board
     la t0, board_n
     lw a1, 0(t0)
+    mv a2, s2
     jal ra, make_move # returns a0 = points, a1 = changed
-    
-    beqz a1, main_move_check_over #no op: skip score update and spawn
-    
+    bnez a1, main_move_changed
+    la a0, undo_head
+    jal ra, discard_snapshot # nothing moved, so drop the saved state
+    j main_move_check_over
+
+main_move_changed:
     la t0, score
     lw t1, 0(t0)
     add t1, t1, a0 # score = score + points
     sw t1, 0(t0)
+    la a0, redo_head
+    jal ra, clear_history # a new move means nothing to redo
     
     la t0, spawn_mode
     lw t0, 0(t0)
@@ -474,8 +509,6 @@ print_game_over:# Display banner, final board, final score, and a closing messag
     ret
     
     
-    
 .include "engine.s"
-# commented out because not needed yet
-# .include "history.s"
-# .include "graphics.s"
+.include "history.s"
+.include "graphics.s"
