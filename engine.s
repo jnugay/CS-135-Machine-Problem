@@ -246,10 +246,13 @@ make_move_slide_next:
     addi a3, a3, 1 # advance read flag ptr
     addi t2, t2, -1 # remaining cell
     bnez t2, make_move_slide_loop 
+    
+    #after sliding each row, continue with the portal logic
     bnez a2, make_move_pair_lookup
-    addi s5, s5, 1
-    blt s5, s1, make_move_row #repeat while row < N
-    j make_move_portal_start
+    bltz s8, make_move_next_row #move_next_row to avoid pass in one go
+    li s10, 0
+    j make_move_portal_col #col to continue instead of start
+    
     
 make_move_slide_merge:
     add t3, t3, t3 # double value after merge
@@ -414,8 +417,11 @@ make_move_finish_transfer:
 make_move_portal_next_col:
     addi s10, s10, 1 # col +=1
     blt s10, s1, make_move_portal_col # whicle c < N
+    #separate portal scan of each row
+
+make_move_next_row:
     addi s5, s5, 1 # r =+1
-    blt s5, s1, make_move_portal_row # while r< N
+    blt s5, s1, make_move_row # while r< N
     
 make_move_post_transform:
     #restore board oritentaion
