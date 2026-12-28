@@ -62,8 +62,8 @@ Five registers need 20 bytes, which is rounded up to 32.
 
 \subsection*{\texttt{spawn\_tile} (no frame)}
 
-\texttt{spawn\_tile} calls no other function and uses only the registers \texttt{a} and
-\texttt{t}, so there is nothing to save.
+\texttt{spawn\_tile} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
 
 \subsection*{\texttt{make\_move} (320 bytes)}
 
@@ -76,15 +76,15 @@ registers, 256 bytes for the \texttt{flags}, and 12 bytes of padding.
 \begin{tabular}{r|c|l}
 \multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
 \cline{2-2}
-\texttt{319(sp)-64(sp)} & \texttt{flags} & flag per cell  \\ \cline{2-2}
-\texttt{63(sp)-52(sp)} & unused & padding \\ \cline{2-2}
+\texttt{319(sp)--64(sp)} & \texttt{flags} & flag per cell \\ \cline{2-2}
+\texttt{63(sp)--52(sp)} & unused & padding \\ \cline{2-2}
 \texttt{48(sp)} & saved \texttt{s11} & base address of \texttt{flags} \\ \cline{2-2}
-\texttt{44(sp)} & saved \texttt{s10} & portal scan column (\texttt{c}) \\ \cline{2-2}
+\texttt{44(sp)} & saved \texttt{s10} & column $c$ (portal scan) \\ \cline{2-2}
 \texttt{40(sp)} & saved \texttt{s9} & portal 1 column (\texttt{p1\_c}) \\ \cline{2-2}
 \texttt{36(sp)} & saved \texttt{s8} & portal 1 row (\texttt{p1\_r}) \\ \cline{2-2}
 \texttt{32(sp)} & saved \texttt{s7} & portal 0 column (\texttt{p0\_c}) \\ \cline{2-2}
 \texttt{28(sp)} & saved \texttt{s6} & portal 0 row (\texttt{p0\_r}) \\ \cline{2-2}
-\texttt{24(sp)} & saved \texttt{s5} & current row (\texttt{r}) \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s5} & row $r$ \\ \cline{2-2}
 \texttt{20(sp)} & saved \texttt{s4} & changed flag \\ \cline{2-2}
 \texttt{16(sp)} & saved \texttt{s3} & total points \\ \cline{2-2}
 \texttt{12(sp)} & saved \texttt{s2} & direction \\ \cline{2-2}
@@ -103,11 +103,11 @@ registers, 256 bytes for the \texttt{flags}, and 12 bytes of padding.
 \begin{tabular}{r|c|l}
 \multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
 \cline{2-2}
-\texttt{1087(sp)-64(sp)} & board copy & local copy for checking valid moves \\ \cline{2-2}
-\texttt{63(sp)-20(sp)} & unused & padding \\ \cline{2-2}
+\texttt{1087(sp)--64(sp)} & board copy & local copy for checking valid moves \\ \cline{2-2}
+\texttt{63(sp)--20(sp)} & unused & padding \\ \cline{2-2}
 \texttt{16(sp)} & saved \texttt{s3} & direction counter (\texttt{0}--\texttt{3}) \\ \cline{2-2}
 \texttt{12(sp)} & saved \texttt{s2} & total cell count ($N \times N$) \\ \cline{2-2}
-\texttt{8(sp)} & saved \texttt{s1} & $N$ (board side length) \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s1} & $N$ \\ \cline{2-2}
 \texttt{4(sp)} & saved \texttt{s0} & board address \\ \cline{2-2}
 \texttt{0(sp)} & saved \texttt{ra} & return address, \texttt{sp} points here \\ \cline{2-2}
 \end{tabular}
@@ -158,5 +158,137 @@ record size is $20 + 4N^2$ bytes, rounded up to a multiple of 16.
 These functions use only \texttt{a} and \texttt{t} registers and never change
 \texttt{sp}. \texttt{restore\_linked\_snapshot} ends with a jump to
 \texttt{discard\_snapshot} instead of a function call, so \texttt{ra} does not change.
+
+\subsection*{\texttt{render\_board} (64 bytes)}
+\texttt{render\_board} calls its internal drawing helpers so it allocates a 64-byte frame.
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{60(sp)} & saved \texttt{ra} & return address \\
+\cline{2-2}
+\texttt{56(sp)} & saved \texttt{s0} & board address \\
+\cline{2-2}
+\texttt{52(sp)} & saved \texttt{s1} & $N$  \\
+\cline{2-2}
+\texttt{48(sp)} & saved \texttt{s2} & hint direction \\
+\cline{2-2}
+\texttt{44(sp)} & saved \texttt{s3} & cell pitch $C = \lfloor 240 / N \rfloor$ \\
+\cline{2-2}
+\texttt{40(sp)} & saved \texttt{s4} & tile side length ($C - 2$) \\
+\cline{2-2}
+\texttt{36(sp)} & saved \texttt{s5} & row $r$ \\
+\cline{2-2}
+\texttt{32(sp)} & saved \texttt{s6} & column $c$ \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{s7} & pixel $x$ ($9 + cC$) \\
+\cline{2-2}
+\texttt{24(sp)} & saved \texttt{s8} & pixel $y$ ($9 + rC$) \\
+\cline{2-2}
+\texttt{20(sp)} & saved \texttt{s9} & tile value / glyph base $x$ \\
+\cline{2-2}
+\texttt{16(sp)} & saved \texttt{s10} & text/symbol color \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{s11} & glyph scale \\
+\cline{2-2}
+\texttt{11(sp)} & unused & padding \\
+\cline{2-2}
+\texttt{10(sp)} & digit index & digit loop index \\
+\cline{2-2}
+\texttt{9(sp)--0(sp)} & buffer & reversed decimal digits, \texttt{sp} points here \\
+\cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsection*{\texttt{animate\_move} (96 bytes)}
+\texttt{animate\_move} calls \texttt{render\_board}, so it allocates 96 bytes.
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{92(sp)} & saved \texttt{ra} & return address \\
+\cline{2-2}
+\texttt{88(sp)} & saved \texttt{s0} & old board address \\
+\cline{2-2}
+\texttt{84(sp)} & saved \texttt{s1} & new board address \\
+\cline{2-2}
+\texttt{80(sp)} & saved \texttt{s2} & $N$ \\
+\cline{2-2}
+\texttt{76(sp)} & saved \texttt{s3} & cell pitch $C = \lfloor 240 / N \rfloor$ \\
+\cline{2-2}
+\texttt{72(sp)} & saved \texttt{s4} & tile side length ($C - 2$) \\
+\cline{2-2}
+\texttt{68(sp)} & saved \texttt{s5} & row $r$ \\
+\cline{2-2}
+\texttt{64(sp)} & saved \texttt{s6} & column $c$ \\
+\cline{2-2}
+\texttt{60(sp)} & saved \texttt{s7} & pixel $x$ ($9 + cC$) \\
+\cline{2-2}
+\texttt{56(sp)} & saved \texttt{s8} & pixel $y$ ($9 + rC$) \\
+\cline{2-2}
+\texttt{52(sp)} & saved \texttt{s9} & tile value \\
+\cline{2-2}
+\texttt{48(sp)} & saved \texttt{s10} & text/symbol color \\
+\cline{2-2}
+\texttt{44(sp)} & saved \texttt{s11} & glyph scale \\
+\cline{2-2}
+\texttt{40(sp)} & \texttt{dr} & row direction delta \\
+\cline{2-2}
+\texttt{36(sp)} & \texttt{dc} & column direction delta \\
+\cline{2-2}
+\texttt{32(sp)} & \texttt{step} & animation frame step \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{r} & foreground tile row saved across ray scan \\
+\cline{2-2}
+\texttt{24(sp)} & saved \texttt{c} & foreground tile column saved across ray scan \\
+\cline{2-2}
+\texttt{23(sp)--16(sp)} & unused & padding \\
+\cline{2-2}
+\texttt{15(sp)--0(sp)} & buffer & digit extraction, \texttt{sp} points here \\
+\cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\section*{Portal Algorithm}
+
+Portals are handled in \texttt{engine.s} inside \texttt{make\_move}. The board is first transformed using transpose and reverse so that every move becomes a left slide, and it is transformed back at the end.
+
+\subsection*{Flags}
+
+Each cell has one flag byte in the stack frame of \texttt{make\_move}, pointed to by \texttt{s11} from offsets \texttt{64} to \texttt{319}. The flags start at \texttt{0} for every move and travel with the tile on every shift.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{c|l|l}
+Bit & Meaning when set & Purpose \\
+\cline{1-3}
+\texttt{0} & the tile has merged & it cannot merge again in this move \\
+\texttt{1} & the tile has teleported & it cannot teleport again in this move \\
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+
+\begin{enumerate}
+    \item \textbf{Find the portals.} Before the first board traversal (pass 1), initialize the portal row registers to and scan the board row by row. Set all flag bytes to \texttt{0}, and whenever a portal is found, save its row and column in the saved registers. Teleportation only works if the board has exactly 2 portals.
+
+    \item \textbf{Slide every line.} Slide every line during pass 1. Walls and portals both block movement and act as fixed boundaries, so tiles cannot merge across them. Tiles slide left and merge during pass 1 using the slide loop if they have the same value and no boundary between them. This means tiles waiting behind a portal slide and merge with each other first before any tile enters a portal.
+
+    \item \textbf{Look for a tile to teleport.} Proceed only after every row has finished sliding and merging in pass 1. If the board has two portals, proceed with the second board traversal (pass 2). Scan it row by row, from left to right. At each portal, check the cell to its right. Skip the portal if that cell is out of bounds, has no positive tile (empty tile, wall, or portal), or if its tile already has bit \texttt{1} set, as transfer is not allowed. Otherwise, take note of the positive tile.
+
+    \item \textbf{Find the exit.} Look up the paired portal coordinates. Start at the cell to the left of the paired portal and skip any adjacent portal; that cell is the exit. The transfer is blocked if the exit is outside the board, is a wall, is the tile's own cell, or holds a tile that it cannot merge with (different value, or either tile already has bit \texttt{0} set).
+
+    \item \textbf{Move the tile.} If the exit holds an equal tile and neither tile has merged, they merge right there. If the exit is empty, the tile keeps moving left through empty cells. It then merges with the next tile if they are equal and neither has merged; otherwise, it stops at the last empty cell. If its path leads back to its own cell, the transfer is cancelled.
+
+    \item \textbf{Update the flags.} A teleported tile placed into an empty cell gets bit \texttt{1} set, keeping bit \texttt{0} if it had already merged. A tile that merged after teleporting combines both tiles' flags, preventing them from merging or teleporting again. The source cell and its flag byte are cleared to \texttt{0}.
+
+    \item \textbf{Repeat.} After a successful transfer, the source line slides left again to recompact the gap behind the portal, and the same portal is checked again for another waiting tile that may have slid into place. Only when the transfer is blocked or no eligible tile remains does the scan continue to the next column.
+\end{enumerate}
+
+Every successful transfer permanently flips the tile to bit \texttt{1} for the rest of the move. This ensures that the move always terminates and does not get stuck in an endless loop.
 
 \end{document}
