@@ -49,6 +49,7 @@ redo_head: .word 0
 .globl hist_free
 hist_free: .word 0 # old records that can be reused
 # 16 x 16 = 256 words , 256 x 4 = 1024 bytes
+old_board: .space 1024
 board: .space 1024
 
 str_score: .asciz "SCORE: "
@@ -70,6 +71,7 @@ main:
     bnez a0, main_check_n
     li a7, 5
     ecall
+   
 main_check_n:
     li t0, 2 # smallest N = 2
     blt a0, t0, main_error # error if less than 2
@@ -110,10 +112,16 @@ main_read_cell:
     la t0, score
     sw zero, 0(t0)
     jal ra, print_state
+    
+    # render using graphics
+    la a0, board  # a0 = addr of board
+    la t0, board_n 
+    lw a1, 0(t0) # a1 = N
+    li a2, -1 # a2 = -1 (no hint)
+    jal ra, render_board
 
 main_command: # loop for user input in game
-    li a7, 12 # syscall to read character
-    ecall
+    jal ra, poll_key # control is in MMIO keyboard
     bltz a0, main_quit # input ended without a Q
     li t0, 32 # space
     ble a0, t0, main_command # skip spaces and new lines
@@ -158,27 +166,58 @@ main_history:
     jal ra, restore_linked_snapshot # go back to the saved state
 main_history_print:
     jal ra, print_state # print even if nothing changed
-    j main_command
-
-main_move:
-    mv s2, a2 # s2 = direction
-    la a0, undo_head
-    jal ra, push_snapshot # save the state before the move, lowers sp
     la a0, board
     la t0, board_n
     lw a1, 0(t0)
-    mv a2, s2
-    jal ra, make_move # returns a0 = points, a1 = changed
+    li a2, -1
+    jal ra, render_board
+    j main_command
+
+main_move:
+    mv s4, a2
+    
+    la a0, undo_head
+    jal ra, push_snapshot # save the state before the move, lowers sp
+    
+    la t0, board_n # load address of N
+    lw t0, 0(t0) # read N
+    mul t0, t0, t0 # t0 = N * N cells
+    la t1, board # source = current board
+    la t2, old_board # dest = old_board copy
+    
+main_copy_old_loop:
+    lw t3, 0(t1) # load cell from board
+    sw t3, 0(t2) # store cell into old_board
+    addi t1, t1, 4 # next source word
+    addi t2, t2, 4 # next dest word
+    addi t0, t0, -1 
+    bnez t0, main_copy_old_loop # loop until all cells copied
+
+    la a0, board # a0 = board address
+    la t0, board_n # load address of N
+    lw a1, 0(t0) # a1 = N
+    mv a2, s4 # restore direction
+    jal ra, make_move 
+
     bnez a1, main_move_changed
     la a0, undo_head
     jal ra, discard_snapshot # nothing moved, so drop the saved state
     j main_move_check_over
 
+    
 main_move_changed:
-    la t0, score
-    lw t1, 0(t0)
-    add t1, t1, a0 # score = score + points
-    sw t1, 0(t0)
+    la t0, score 
+    lw t1, 0(t0) 
+    add t1, t1, a0 
+    sw t1, 0(t0) 
+
+    la a0, old_board # a0 = old_board address
+    la a1, board # a1 = new board address
+    la t0, board_n # load address of N
+    lw a2, 0(t0) # a2 = N
+    mv a3, s4 # a3 = direction (0=W, 1=A, 2=S, 3=D)
+    jal ra, animate_move # draw 3 intermediate slide frames
+    
     la a0, redo_head
     jal ra, clear_history # a new move means nothing to redo
     
@@ -222,9 +261,19 @@ main_move_check_over:
     bnez a0, main_game_over
     
     jal ra, print_state # print even if nothing moved
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    li a2, -1
+    jal ra, render_board
     j main_command
     
 main_game_over:
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    li a2, -1
+    jal ra, render_board
     jal ra, print_game_over
     li a7, 10
     ecall

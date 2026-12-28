@@ -274,13 +274,6 @@ make_move_slide_wall:
     li t4, 0 # prevents merging
     j make_move_slide_next
     
-make_move_portal_start:
-    bltz s8, make_move_post_transform # skip if less than 2 portals
-    li s5, 0 # reset row counter
-    
-make_move_portal_row:
-    li s10, 0 # init col scan = 0
-    
 make_move_portal_col: #similar to make_move_scan_col
     mul t5, s5, s1 
     add t5, t5, s10 

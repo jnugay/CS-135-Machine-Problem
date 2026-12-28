@@ -1,7 +1,5 @@
 
 .data
-.align 2
-    frame_buf: .space 262144
 # define color using 0x00RRGGBB format
     color_text: .word 0x00000000#text 
     color_background: .word 0x00FAF8EF #board background
@@ -113,15 +111,12 @@ render_board_col:
     blt s6, s1,  render_board_col #repeat for current row
     addi s5, s5, 1 # increment row
     blt s5, s1, render_board_row # increment for all row
-    bltz s2, render_board_blit
+    bltz s2, render_board_done
     
     # call when _hint is invoked
     li t0, 3
-    bgt s2, t0, render_board_blit
+    bgt s2, t0, render_board_done
     jal ra, render_board_draw_hint
-
-render_board_blit:
-    jal  t6, blit_frame
 
 render_board_done:
     lw ra, 60(sp)
@@ -155,7 +150,7 @@ render_board_done:
 render_board_fill_rectangle:
     blez a2, render_board_fill_done
     blez a3, render_board_fill_done
-    la   t0, frame_buf #base address of bitmap display
+    li   t0, 0x10040000 #base address of bitmap display
     slli t1, a1, 8 # t1 = y * 256 (determine row in 0-255, 256-511, etc.)
     add t1, t1, a0 # t1 = __ + x (determine exact index)
     slli t1, t1, 2 # t1 = * 4 bytes per pixel
@@ -619,8 +614,6 @@ animate_move_foreground_next:
     blt s6, s2, animate_move_foreground_column # repeat for current row
     addi s5, s5, 1 # incr row counter
     blt s5, s2, animate_move_foreground_row # repeat for all row
-    
-    jal t6, blit_frame # push completed intermediate frame to display
 
     lw t0, 32(sp) # t0 = get current step
     addi t0, t0, 1 # inc step
@@ -650,28 +643,7 @@ animate_move_foreground_next:
     addi sp, sp, 96
     ret
     
-blit_frame:
-    la   t0, frame_buf          # source: RAM back-buffer
-    li   t1, 0x10040000         # dest: live Bitmap Display
-    li   t2, 65536              # 256 * 256 pixels (words)
-blit_frame_loop:
-    lw   t3, 0(t0)              # read pixel from RAM
-    sw   t3, 0(t1)              # write pixel to display
-    addi t0, t0, 4
-    addi t1, t1, 4
-    addi t2, t2, -1
-    bnez t2, blit_frame_loop
-    jr   t6                     # return to caller
-    ##
     
     
-    
-    
-
-
-
-
-
-    
-    
+ 
     
