@@ -14,27 +14,27 @@ push_snapshot: # save the board, score and seed in a new record
     
     la t0, board_n 
     lw a2, 0(t0)
-    mul t0, a2, a2 # t0 = number of cells
+    mul t5, a2, a2 # t5 = number of cells
     
-    la t3, board
-    mv t4, t0 # t4 = remaining cell
+    la t6, board
+    mv t4, t5 # t4 = remaining cell
     li a4, 0 # a4: 0=> use packed, 1=>use raw
 
     
 push_snapshot_check_loop:
-    lw a0, 0(t3) # a0 = current cell value
+    lw a0, 0(t6) # a0 = current cell value
     jal ra, pack_board_encode_tile # check if cell fits in 4 bits
     bltz a0, push_snapshot_use_raw # if not then use raw
     
     #else move next cell
-    addi t3, t3, 4
+    addi t6, t6, 4
     addi t4, t4, -1
     bnez t4, push_snapshot_check_loop
     
     # if all cells can be packed => buffer = 4?N2/8? 
     li t2, 8
-    divu t1, t0, t2
-    remu t2, t0, t2
+    divu t1, t5, t2
+    remu t2, t5, t2
     beqz t2, push_snapshot_bytes # if exact mult of 8, no extra word needed
     addi t1, t1, 1 # else add 1 word
     
@@ -44,7 +44,7 @@ push_snapshot_bytes:
 
 push_snapshot_use_raw:
     li a4, 1 # 1 = raw
-    slli t1, t0, 2 # 4 bytes per cell
+    slli t1, t5, 2 # 4 bytes per cell
 
 push_snapshot_compute_size:
     addi t1, t1, 35 # 20 for the header, 15 for rounding up
@@ -194,14 +194,14 @@ clear_history_done:
 .globl pack_board
 # FOR Stack frame documentation: no frame (uses only a and t registers)
 pack_board:
-    mv t3, a0 # t3 = board addr
-    mv t1, a1 # t1 = addr of output buffer
-    mul t2, a2, a2 # t2 = N N
+    mv a3, a0 # a3 = board addr
+    mv a4, a1 # a4 = addr of output buffer
+    mul a5, a2, a2 # a5 = N N
     li t5, 0 # t5 = index
     mv a6, ra # save ret address
     
 pack_board_loop:
-    lw a0, 0(t3) # a0 = board cell
+    lw a0, 0(a3) # a0 = board cell
     jal ra, pack_board_encode_tile # a0 = 4bit code or -1
     bltz a0, pack_board_failed # stop if tile > 4 bits
     
@@ -212,7 +212,7 @@ pack_board_loop:
     
     srli t6, t5, 3 # word index = i 3
     slli t6, t6, 2 
-    add t6, t1, t6 # t6 = output buffer addres (word index)
+    add t6, a4, t6 # t6 = output buffer addres (word index)
     
     bnez t4, pack_board_merge_nibble
     sw a0, 0(t6) # firts nibble overwrites to clean the word
@@ -225,9 +225,9 @@ pack_board_merge_nibble:
 
 
 pack_board_next_cell:
-    addi t3, t3, 4 # move board pointer
+    addi a3, a3, 4 # move board pointer
     addi t5, t5, 1 # inc index
-    blt t5, t2, pack_board_loop # reapeat for i < NN
+    blt t5, a5, pack_board_loop # reapeat for i < NN
     
     mv ra, a6 
     li a0, 1 # a0 = ret 1 (packed succseful)
@@ -286,7 +286,7 @@ pack_board_encode_invalid:
 # FOR Stack frame documentation: no frame (uses only a and t registers)
 unpack_board:
     mv t3, a0 # t3 = board addr
-    mv t1, a1 # t1 = addr of input buffer
+    mv a4, a1 # t1 = addr of input buffer
     mul t2, a2, a2 # t2 = N N
     li t5, 0 # t5 = index
     mv a6, ra # save ret address
@@ -294,7 +294,7 @@ unpack_board:
 unpack_board_loop:
     srli t6, t5, 3 # word index = i 3
     slli t6, t6, 2
-    add t6, t1, t6 # t6 = input buffer (word index)
+    add t6, a4, t6 # t6 = input buffer (word index)
     lw t0, 0(t6) # load packed word
     
     li t4, 8
