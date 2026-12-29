@@ -1,5 +1,5 @@
 # Each saved state is one record on the stack:
-# 0 next record | 4 record size | 8 format (1 = raw) | 12 score | 16 seed | 20 board
+# 0 next record | 4 record size | 8 format (0 packed or 1 = raw) | 12 score | 16 seed | 20 board
 
 .text
 
@@ -7,16 +7,51 @@
 push_snapshot: # save the board, score and seed in a new record
 # in : a0 = address of the list head (undo_head or redo_head)
 # out: nothing, but sp stays lower if a new record was made
-# FOR Stack frame documentation: no temporary frame, a new record is align16(20 + 4 * N * N) bytes
-    la t0, board_n
-    lw t0, 0(t0)
-    mul t0, t0, t0 # t0 = number of cells
+# FOR Stack frame documentation: no temporary frame, 
+# a new record is align16(20 + 4 * N * N) bytes when raw or align16(20 + 4 * ?N2/8? ) bytes when packed
+    mv a5, a0 # a5 = head pointer
+    mv a7, ra # save ra
+    
+    la t0, board_n 
+    lw a2, 0(t0)
+    mul t0, a2, a2 # t0 = number of cells
+    
+    la t3, board
+    mv t4, t0 # t4 = remaining cell
+    li a4, 0 # a4: 0=> use packed, 1=>use raw
+
+    
+push_snapshot_check_loop:
+    lw a0, 0(t3) # a0 = current cell value
+    jal ra, pack_board_encode_tile # check if cell fits in 4 bits
+    bltz a0, push_snapshot_use_raw # if not then use raw
+    
+    #else move next cell
+    addi t3, t3, 4
+    addi t4, t4, -1
+    bnez t4, push_snapshot_check_loop
+    
+    # if all cells can be packed => buffer = 4?N2/8? 
+    li t2, 8
+    divu t1, t0, t2
+    remu t2, t0, t2
+    beqz t2, push_snapshot_bytes # if exact mult of 8, no extra word needed
+    addi t1, t1, 1 # else add 1 word
+    
+push_snapshot_bytes:
+    slli t1, t1, 2
+    j push_snapshot_compute_size
+
+push_snapshot_use_raw:
+    li a4, 1 # 1 = raw
     slli t1, t0, 2 # 4 bytes per cell
+
+push_snapshot_compute_size:
     addi t1, t1, 35 # 20 for the header, 15 for rounding up
     andi t1, t1, -16 # t1 = record size, a multiple of 16
+    
+    la t2, hist_free
 
-    # look for an old record that is big enough
-    la t2, hist_free # t2 = address of the link to this record
 push_snapshot_find:
     lw t3, 0(t2) # t3 = record
     beqz t3, push_snapshot_new # nothing to reuse, make a new one
@@ -36,20 +71,35 @@ push_snapshot_new:
     sw t1, 4(t3) # save the record size
 
 push_snapshot_fill:
-    lw t4, 0(a0)
+    lw t4, 0(a5)
     sw t4, 0(t3) # next = old head
-    sw t3, 0(a0) # head = this record
-    li t4, 1
-    sw t4, 8(t3) # format = raw
+    sw t3, 0(a5) # head = this record
+    sw a4, 8(t3)# format = 0 (packed) or 1 (raw)
     la t4, score
     lw t4, 0(t4)
     sw t4, 12(t3) # save the score
     la t4, seed
     lw t4, 0(t4)
     sw t4, 16(t3) # save the seed
+    
+    bnez a4, push_snapshot_copy_raw # if format = 1
+    
+    #else
+    la a0, board
+    addi a1, t3, 20
+    la t4, board_n
+    lw a2, 0(t4)
+    jal ra, pack_board
+    mv ra, a7
+    ret
 
-    la t5, board # t5 = live board
-    addi t6, t3, 20 # t6 = saved board
+push_snapshot_copy_raw:
+     la t5, board # t5 = live board
+     addi t6, t3, 20 # t6 = saved board
+     la t4, board_n
+     lw t0, 0(t4)
+     mul t0, t0, t0
+
 push_snapshot_copy: # copy one cell at a time
     lw t4, 0(t5)
     sw t4, 0(t6)
@@ -57,6 +107,7 @@ push_snapshot_copy: # copy one cell at a time
     addi t6, t6, 4
     addi t0, t0, -1
     bnez t0, push_snapshot_copy
+    mv ra, a7
     ret
 
 .globl restore_linked_snapshot
@@ -64,19 +115,37 @@ restore_linked_snapshot: # copy the newest record back into the game, then recyc
 # in : a0 = address of the list head, the list must not be empty
 # out: nothing
 # FOR Stack frame documentation: no frame (uses only a and t registers)
+    mv a7, ra
     lw t3, 0(a0) # t3 = newest record
-    lw t4, 12(t3)
+    
+    lw t4, 12(t3) # t4 = format (0/1)
     la t5, score
     sw t4, 0(t5) # score goes back
     lw t4, 16(t3)
     la t5, seed
     sw t4, 0(t5) # seed goes back
-
+    
+    lw t4, 8(t3) 
+    bnez t4, restore_linked_snapshot_raw # if raw
+    
+    # if packed
+    mv a5, a0
+    la a0, board
+    addi a1, t3, 20
+    la t5, board_n
+    lw a2, 0(t5)
+    jal ra, unpack_board
+    mv a0, a5
+    mv ra, a7
+    j discard_snapshot
+    
+restore_linked_snapshot_raw:
     la t0, board_n
     lw t0, 0(t0)
     mul t0, t0, t0 # t0 = number of cells
     la t5, board # t5 = live board
-    addi t6, t3, 20 # t6 = saved board
+    addi t6, t3, 20 # t6 = saved board    
+
 restore_linked_snapshot_copy: # copy one cell at a time
     lw t4, 0(t6)
     sw t4, 0(t5)
@@ -84,6 +153,7 @@ restore_linked_snapshot_copy: # copy one cell at a time
     addi t6, t6, 4
     addi t0, t0, -1
     bnez t0, restore_linked_snapshot_copy
+    mv ra, a7
     j discard_snapshot # recycle the record, it returns to our caller
 
 .globl discard_snapshot
@@ -119,3 +189,160 @@ clear_history_loop:
     j clear_history_loop
 clear_history_done:
     ret
+    
+## the succeeding parts are the extra functions for bonus 1
+.globl pack_board
+# FOR Stack frame documentation: no frame (uses only a and t registers)
+pack_board:
+    mv t3, a0 # t3 = board addr
+    mv t1, a1 # t1 = addr of output buffer
+    mul t2, a2, a2 # t2 = N N
+    li t5, 0 # t5 = index
+    mv a6, ra # save ret address
+    
+pack_board_loop:
+    lw a0, 0(t3) # a0 = board cell
+    jal ra, pack_board_encode_tile # a0 = 4bit code or -1
+    bltz a0, pack_board_failed # stop if tile > 4 bits
+    
+    li t4, 8
+    remu t4, t5,t4
+    slli t4, t4, 2 # t4 = nibble index = 4 * (i % 8)
+    sll a0, a0, t4
+    
+    srli t6, t5, 3 # word index = i 3
+    slli t6, t6, 2 
+    add t6, t1, t6 # t6 = output buffer addres (word index)
+    
+    bnez t4, pack_board_merge_nibble
+    sw a0, 0(t6) # firts nibble overwrites to clean the word
+    j pack_board_next_cell
+
+pack_board_merge_nibble:
+    lw t0, 0(t6) # load word
+    or t0, t0, a0 # combine current nibble into word (does not overwrite other nibbles)
+    sw t0, 0(t6) # store updated word
+
+
+pack_board_next_cell:
+    addi t3, t3, 4 # move board pointer
+    addi t5, t5, 1 # inc index
+    blt t5, t2, pack_board_loop # reapeat for i < NN
+    
+    mv ra, a6 
+    li a0, 1 # a0 = ret 1 (packed succseful)
+    ret
+    
+pack_board_failed:
+    mv ra, a6
+    li a0, 0 # a0 = ret 0 (packed failed)
+    ret
+    
+pack_board_encode_tile:
+    beqz a0, pack_board_encode_empty
+    li t0, -1
+    beq a0, t0, pack_board_encode_wall
+    li t0, -2
+    beq a0, t0, pack_board_encode_portal
+    bltz a0, pack_board_encode_invalid
+
+    # for numbered tile
+    li t1, 0 # t1 = exponent = 0
+    mv t2, a0 # t2 = current tile value during division
+    
+pack_board_encode_numbered_loop:
+    andi t3, t2, 1
+    bnez t3, pack_board_encode_check_exact
+    srli t2, t2, 1 # t2 div by 2
+    addi t1, t1, 1 # k+=1
+    j pack_board_encode_numbered_loop
+
+pack_board_encode_check_exact:
+    li t3, 1
+    bne t2, t3, pack_board_encode_invalid #reject non power of 2
+    blt t1, t3, pack_board_encode_invalid # reject 2^0 = 1
+    li t3, 13
+    bgt t1, t3, pack_board_encode_invalid # reject > 2^13 (14/15 is for wall/portal)
+    mv a0, t1 # a0 = exponent
+    ret
+
+pack_board_encode_empty:
+    li a0, 0
+    ret
+    
+pack_board_encode_wall:
+    li a0, 14
+    ret
+    
+pack_board_encode_portal:
+    li a0, 15
+    ret
+    
+pack_board_encode_invalid:
+    li a0, -1
+    ret
+    
+.globl unpack_board
+# FOR Stack frame documentation: no frame (uses only a and t registers)
+unpack_board:
+    mv t3, a0 # t3 = board addr
+    mv t1, a1 # t1 = addr of input buffer
+    mul t2, a2, a2 # t2 = N N
+    li t5, 0 # t5 = index
+    mv a6, ra # save ret address
+    
+unpack_board_loop:
+    srli t6, t5, 3 # word index = i 3
+    slli t6, t6, 2
+    add t6, t1, t6 # t6 = input buffer (word index)
+    lw t0, 0(t6) # load packed word
+    
+    li t4, 8
+    remu t4, t5,t4
+    slli t4, t4, 2 # t4 = nibble index = 4 * (i % 8)
+    srl t0, t0, t4 # shift target nibble to bits 3,2,1,0
+    andi a0, t0, 0xF # mask 4 bit code
+    jal ra, unpack_board_decode_tile # a- = decoded board value
+    
+    sw a0, 0(t3)
+    addi t3, t3, 4
+    addi t5, t5, 1
+    blt t5, t2, unpack_board_loop
+    
+    mv ra, a6
+    ret
+
+unpack_board_decode_tile:
+    beqz a0, unpack_board_decode_empty
+    li t0, 14
+    beq a0, t0, unpack_board_decode_wall
+    li t0, 15
+    beq a0, t0, unpack_board_decode_portal
+    li t1, 1
+    sll a0, t1, a0 # 0-13 = 2^k 
+    ret
+    
+unpack_board_decode_empty:
+    li a0, 0
+    ret
+     
+unpack_board_decode_wall:
+    li a0, -1
+    ret
+    
+unpack_board_decode_portal:
+    li a0, -2
+    ret
+
+
+
+
+
+
+
+
+
+
+
+
+

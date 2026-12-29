@@ -159,6 +159,11 @@ These functions use only \texttt{a} and \texttt{t} registers and never change
 \texttt{sp}. \texttt{restore\_linked\_snapshot} ends with a jump to
 \texttt{discard\_snapshot} instead of a function call, so \texttt{ra} does not change.
 
+\subsection*{\texttt{pack\_board} and \texttt{unpack\_board}(no frame)}
+
+These functions call no other functions and use only the \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
+
 \subsection*{\texttt{render\_board} (64 bytes)}
 \texttt{render\_board} calls its internal drawing helpers so it allocates a 64-byte frame.
 \begin{center}
