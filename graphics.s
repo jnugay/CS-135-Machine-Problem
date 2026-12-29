@@ -408,13 +408,63 @@ render_board_hint_top:
     li a2, 256 # width = 256
     li a3, 8 # height = 8 
     jal t6, render_board_fill_rectangle
+    
+la t0, color_arrow
+    lw a4, 0(t0)
+    li a0, 127
+    li a1, 1
+    li a2, 2
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    
+    # 1st - 4th row | different rectangle with varying length
+    li a0, 126
+    li a1, 2
+    li a2, 5
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    li a0, 124
+    li a1, 3
+    li a2, 9
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    li a0, 121
+    li a1, 4
+    li a2, 14
+    li a3, 2
+    jal t6, render_board_fill_rectangle
     ret
+    
     
 render_board_hint_left:
     li a0, 0 # x = 0 (start)
     li a1, 0 # y = 0
     li a2, 8 # width = 8
     li a3, 256 # height = 256
+    jal t6, render_board_fill_rectangle
+    
+    # 1st to 4th column | different rectangle with varying length
+    la t0, color_arrow
+    lw a4, 0(t0)
+    li a0, 1
+    li a1, 127
+    li a2, 1
+    li a3, 2
+    jal t6, render_board_fill_rectangle
+    li a0, 2
+    li a1, 126
+    li a2, 1
+    li a3, 5
+    jal t6, render_board_fill_rectangle
+    li a0, 3
+    li a1, 124
+    li a2, 1
+    li a3, 9
+    jal t6, render_board_fill_rectangle
+    li a0, 4
+    li a1, 121
+    li a2, 2
+    li a3, 14
     jal t6, render_board_fill_rectangle
     ret
     
@@ -424,13 +474,61 @@ render_board_hint_bottom:
     li a2, 256 # width = 256
     li a3, 8 # height = 8
     jal t6, render_board_fill_rectangle
-    ret
+    
+    # 1st to 4th row | different rectangle with varying length
+    la t0, color_arrow
+    lw a4, 0(t0)
+    li a0, 121
+    li a1, 250
+    li a2, 14
+    li a3, 2
+    jal t6, render_board_fill_rectangle
+    li a0, 124
+    li a1, 252
+    li a2, 9
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    li a0, 126
+    li a1, 253
+    li a2, 5
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    li a0, 127
+    li a1, 254
+    li a2, 2
+    li a3, 1
+    jal t6, render_board_fill_rectangle
+    ret    
 
 render_board_hint_right:
     li a0, 248 # x = 248 (start)
     li a1, 0 # y = 0
     li a2, 8 # width = 8
     li a3, 256 # height = 256
+    jal t6, render_board_fill_rectangle
+    
+    #1st to 4th column | different rectangle with varying length
+    la t0, color_arrow
+    lw a4, 0(t0)
+    li a0, 250
+    li a1, 121
+    li a2, 2
+    li a3, 14
+    jal t6, render_board_fill_rectangle
+    li a0, 252
+    li a1, 124
+    li a2, 1
+    li a3, 9
+    jal t6, render_board_fill_rectangle
+    li a0, 253
+    li a1, 126
+    li a2, 1
+    li a3, 5
+    jal t6, render_board_fill_rectangle
+    li a0, 254
+    li a1, 127
+    li a2, 1
+    li a3, 2
     jal t6, render_board_fill_rectangle
     ret
 
