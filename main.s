@@ -56,6 +56,7 @@ board: .space 1024
 str_score: .asciz "SCORE: "
 str_final: .asciz "FINAL SCORE: "
 str_hint: .asciz "HINT: "
+str_hint_none: .asciz "NONE"
 str_error: .asciz "ERROR: invalid input!\n"
 
 str_game_over_banner: .asciz "GAME OVER\n"
@@ -160,6 +161,9 @@ main_process_live:
 main_check_command:
     li t0, 81 # 'Q' is for quit
     beq a0, t0, main_quit
+    
+    li t0, 72 # 'H' for hint
+    beq a0, t0, main_hint
 
     li a2, 0 # a2 = direction for make_move
     li t0, 87 # 'W'
@@ -320,6 +324,84 @@ main_quit:
     ecall
     li a7, 10 # exit
     ecall
+    
+main_hint:
+    li a7, 5
+    ecall
+    mv a2, a0
+    
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    la t0, seed
+    lw a3, 0(t0)
+    la t0, spawn_mode
+    lw a4, 0(t0)
+    jal ra, solve_dfs
+    
+    mv s0, a0
+    la t0, score
+    lw t1, 0(t0)
+    add s1, t1, a1
+    
+    la a0, str_hint
+    li a7, 4
+    ecall
+    
+    bltz s0, main_hint_none
+    beqz s0, main_hint_w
+    li t0, 1
+    beq s0, t0, main_hint_a
+    li t0, 2
+    beq s0, t0, main_hint_s
+    j main_hint_d
+    
+main_hint_w:
+    li a0, 87 # 'W'
+    j main_hint_print_direction
+main_hint_a:
+    li a0, 65 # 'A'
+    j main_hint_print_direction
+main_hint_s:
+    li a0, 83 # 'S'
+    j main_hint_print_direction
+main_hint_d:
+    li a0, 68 # 'D'
+    j main_hint_print_direction
+
+main_hint_print_direction:
+    li a7, 11
+    ecall
+    j main_hint_print_score
+    
+main_hint_none:
+    la a0, str_hint_none
+    li a7, 4
+    ecall
+    
+main_hint_print_score:
+    li a0, 32
+    li a7, 11
+    ecall # ' '
+    
+    mv a0, s1
+    li a7, 1
+    ecall # 'int'
+    li a0, 10
+    li a7, 11 # '\n'
+    ecall
+    
+    #for graphics rendering
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_command
+    
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    mv a2, s0
+    jal ra, render_board
+    j main_command  
 
 main_error:
     la a0, str_error

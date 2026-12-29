@@ -6,12 +6,12 @@
 .globl slide_line
 slide_line: # slide one line toward index 0
 # in : a0 = line address, a1 = N
-# out: a0 = points, a1 = 1 if the line changed, else 0
+# out: a0 = gain, a1 = 1 if the line changed, else 0
 # FOR Stack frame documentation: no frame (calls nothing, uses only a and t registers)
     mv t0, a0 # t0 = address of the cell being read
     mv t1, a0 # t1 = address of the next free spot
     mv t2, a1 # t2 = cells left to read
-    li a0, 0 # points
+    li a0, 0 # gain
     li a1, 0 # changed = 0
     li t4, 0 # t4 = value of the last placed tile (0 = none)
     li t5, -1 # t5 = wall #
@@ -42,7 +42,7 @@ slide_line_merge: # given the last placed tile is at -4(t1)
     add t3, t3, t3 # double the value
     sw t3, -4(t1) # save it over the last placed tile
     sw zero, 0(t0) # empty cell being read
-    add a0, a0, t3 # points = points + new value
+    add a0, a0, t3 # gain = gain + new value
     li a1, 1 # changed = 1
     li t4, 0 # this tile can't merge again
     j slide_line_next
@@ -116,7 +116,7 @@ transform_board_done:
 .globl make_move
 make_move: # do one whole move
 # in : a0 = board address, a1 = N, a2 = direction (0 W, 1 A, 2 S, 3 D)
-# out: a0 = points, a1 = 1 if the board changed, else 0
+# out: a0 = gain, a1 = 1 if the board changed, else 0
 # FOR Stack frame documentation, 320 bytes (allocate directly instead of calling macro)
 #0 ra | 4 s0 | 8 s1 | 12 s2 | 16 s3 | 20 s4 | 24 s5 | 28 s6 | 32 s7
 #36 s8 | 40 s9 | 44 s10 | 48 s11 | 52-63 padding | 64-319 flags (256 bytes)
@@ -138,7 +138,7 @@ make_move: # do one whole move
     mv s0, a0 # s0 = board address
     mv s1, a1 # s1 = N
     mv s2, a2 # s2 = direction
-    li s3, 0 # s3 = total points
+    li s3, 0 # s3 = total gain
     li s4, 0 # s4 = changed
     li s5, 0 # s5 = row
     addi s11, sp, 64 # s11 = base address of flags
@@ -455,3 +455,188 @@ make_move_done:
     
     addi sp, sp, 320
     ret
+    
+# the succeeding part handles the bonus 3
+.globl solve_dfs # search depth 1-5 recursively for the best move
+# in : a0 = board address, a1 = N, a2 = depth (1 to 5), a3 = seed, a4 = mode (0 or 1)
+# out: a0 = best_direction (0 W, 1 A, 2 S, 3 D, or -1 if none), a1 = best_gain (max additional score)
+# FOR Stack frame documentation, 64 + align16(4 N^2) bytes (changes per recursive call instead of a fixed upper bound)
+#0 s0 | 4 s1 | 8 s2 | 12 s3 | 16 s4 | 20 s5 | 24 s6 | 28 s7 | 32 s8 | 36 s9
+#40 ra | 44 allocate_size | 48-63 padding | 64+ local board copy (align16(4 N^2) 
+
+solve_dfs:
+    blez a2, solve_dfs_base
+    
+    mul t0, a1, a1
+    slli t0, t0, 2
+    addi t0, t0, 15
+    andi t0, t0, -16
+    addi t0, t0, 64
+    sub sp, sp, t0
+    
+    sw s0, 0(sp) 
+    sw s1, 4(sp) 
+    sw s2, 8(sp)
+    sw s3, 12(sp) 
+    sw s4, 16(sp) 
+    sw s5, 20(sp) 
+    sw s6, 24(sp) 
+    sw s7, 28(sp)
+    sw s8, 32(sp) 
+    sw s9, 36(sp) 
+    sw ra, 40(sp) 
+    sw t0, 44(sp) 
+
+    mv s0, a0 # s0 = board address
+    mv s1, a1 # s1 = N 
+    mv s2, a2 # s2 = remaining depth
+    mv s3, a3 # s3 = seed
+    mv s4, a4 # s4 = spawn mode (0 or 1)  
+    li s5, 0 # s5 = current direction
+    li s6, -1 # s6 = best direction
+    li s7, 0 # s7 = best gain
+    mul s8, s1, s1 # s8 = N N
+    
+solve_dfs_direction_loop: #check all WASD
+    li t0, 4 
+    bge s5, t0, solve_dfs_done
+    
+    mv t0, s0 # t0 = live board 
+    addi t1, sp, 64 # t1 = local board copy at 64 sp
+    mv t2, s8 # t2 = N N
+    
+solve_dfs_copy_loop:
+    lw t3, 0(t0) # t3 = load live cell
+    sw t3, 0(t1) # store to local
+    addi t0, t0, 4
+    addi t1, t1, 4
+    addi t2, t2, -1
+    bnez t2, solve_dfs_copy_loop # repeat for all cellls
+    
+    addi a0, sp, 64 # a0 = board addr
+    mv a1, s1 # a1 = N
+    mv a2, s5 # a2 = current direction
+    jal ra, make_move # simulate move on local copy
+    
+    beqz a1, solve_dfs_next_direction # skip if board did not change
+    
+    mv s9, a0 # s9 = merge gain 
+    mv t6, s3 # t6 = next see
+    beqz s4, solve_dfs_recursive # skip simulation if spawn mode 0
+    
+    addi t0, sp, 64 # t0 = local board
+    mv t1, s8 # t1 = remaining cells
+    
+    li t2, 0 # t2 = count of empty cell
+    
+solve_dfs_count_empty: # count empty cell 
+    lw t3, 0(t0)
+    bnez t3, solve_dfs_count_next
+    addi t2, t2, 1
+    
+solve_dfs_count_next:
+    addi t0, t0, 4
+    addi t1, t1, -1
+    bnez t1, solve_dfs_count_empty
+    
+    beqz t2, solve_dfs_recursive
+    
+    li t3, 1103515245
+    li t4, 12345
+    
+    #Generate S_1 for slot
+    mul t6, t6, t3 # 1103515245 * Sk
+    add t6, t6, t4 # _ + 12345
+    slli t6, t6, 1 # __ mod 2^31 
+    srli t6, t6, 1 # S_1 = t5
+	
+    remu t5, t6, t2 #t6 = chosen cell index
+	
+    #Generate S_2 for number
+    mul t6, t6, t3 #1103515245 * S_1
+    add t6, t6, t4 # _ + 12345
+    slli t6, t6, 1 # __ mod 2^31 
+    srli t6, t6, 1 #S_2 = t5
+
+    li t3, 10
+    remu t4, t6, t3 # t5 = chosen number 
+    li t3, 2 # default tile = 2
+    bnez t4, solve_dfs_place_tile # if (S_2 mod 10 != 0), keep 2
+    li t3, 4 # else set tile = 4
+
+solve_dfs_place_tile: 
+    addi t0, sp, 64 #t0 =  local board
+
+solve_dfs_find_empty:
+    lw t1, 0(t0) # t1 = cell value
+    bnez t1, solve_dfs_find_next # skip non empty
+    beqz t5, solve_dfs_write_tile # write at non empty
+    addi t5, t5, -1 # decr emtpy cell counter
+    
+solve_dfs_find_next:
+    addi t0, t0, 4
+    j solve_dfs_find_empty
+    
+solve_dfs_write_tile:
+    sw t3, 0(t0) # write 2 or 4 based on simulated
+    
+solve_dfs_recursive: #perform recursion if depth > 1
+    li t0, 1
+    ble s2, t0, solve_dfs_compare # skip <= 1
+    
+    addi a0, sp, 64 
+    mv a1, s1 
+    addi a2, s2, -1
+    mv a3, t6
+    mv a4, s4
+    jal ra, solve_dfs
+    
+    add s9, s9, a1 # total gain = current gain + best future gain
+
+solve_dfs_compare: # compare gain from diff direction
+    bltz s6, solve_dfs_update_best
+    ble s9, s7, solve_dfs_next_direction
+    
+solve_dfs_update_best: # record best dir
+    mv s6, s5 # best direction
+    mv s7, s9 # best gain
+    
+solve_dfs_next_direction: # move to next direction
+    addi s5, s5, 1
+    j solve_dfs_direction_loop
+    
+solve_dfs_done:
+    mv a0, s6 # a0 = best direction 
+    mv a1, s7 # a1 = best gain 
+    
+    #restore sp
+    lw s0, 0(sp) 
+    lw s1, 4(sp) 
+    lw s2, 8(sp)
+    lw s3, 12(sp) 
+    lw s4, 16(sp) 
+    lw s5, 20(sp) 
+    lw s6, 24(sp) 
+    lw s7, 28(sp)
+    lw s8, 32(sp) 
+    lw s9, 36(sp) 
+    lw ra, 40(sp) 
+    lw t0, 44(sp) 
+    add sp, sp, t0
+    ret
+    
+solve_dfs_base:
+    li a0, -1 # a0 = -1 
+    li a1, 0 # a1 = 0
+    ret
+
+    
+
+
+
+
+
+
+
+
+
