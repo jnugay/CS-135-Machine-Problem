@@ -43,6 +43,7 @@
 board_n: .word 0
 seed: .word 1234567 #arbitrary integer != 0 
 spawn_mode: .word 0
+live_mode:  .word 0
 score: .word 0
 undo_head: .word 0 # newest saved record in each list (0 = empty list)
 redo_head: .word 0
@@ -68,9 +69,23 @@ main:
     # Reading N
     li a7, 5 # syscall for read int
     ecall
+    
+    # check if live mode (then use MMIO) or not (then use I/O)
+    li t0, 1
+    beq a0, t0, main_set_live
     bnez a0, main_check_n
+   
     li a7, 5
     ecall
+    
+    j main_check_n
+   
+main_set_live:
+    la t0, live_mode
+    li t1, 1
+    sw t1, 0(t0)
+    li a7, 5
+    ecall   
    
 main_check_n:
     li t0, 2 # smallest N = 2
@@ -100,6 +115,7 @@ main_check_n:
     lw t0, 0(t0)
     mul s0, t0, t0 # s0 = cells left to read
     la s1, board # s1 = address of the next cell
+    
 main_read_cell:
     li a7, 5
     ecall
@@ -121,13 +137,26 @@ main_read_cell:
     jal ra, render_board
 
 main_command: # loop for user input in game
+    la t0, live_mode
+    lw t0, 0(t0)
+    bnez t0, main_read_live # readu using mmio
+    
+    #read from standard input
+    li a7, 12 
+    ecall
+    j main_process_live
+    
+main_read_live:
     jal ra, poll_key # control is in MMIO keyboard
+    
+main_process_live:
     bltz a0, main_quit # input ended without a Q
     li t0, 32 # space
     ble a0, t0, main_command # skip spaces and new lines
     li t0, 97 # 'a', where lowercase letters start
     blt a0, t0, main_check_command # already a capital
     addi a0, a0, -32 # lowercase to capital
+    
 main_check_command:
     li t0, 81 # 'Q' is for quit
     beq a0, t0, main_quit
