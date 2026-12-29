@@ -321,4 +321,103 @@ Bit & Meaning when set & Purpose \\
 
 Every successful transfer permanently flips the tile to bit \texttt{1} for the rest of the move. This ensures that the move always terminates and does not get stuck in an endless loop.
 
+\clearpage
+
+\section*{Undo/Redo Stack-Pointer Management and Packing Layout}
+
+\subsection*{Undo/Redo Stack-Pointer Management}
+Undo and redo history is handled in \texttt{history.s} using linked snapshot records allocated on the stack. Only three 4-byte head pointers are stored in \texttt{.data}: \texttt{undo\_head} to undo the most recent effective move, \texttt{redo\_head} to redo the most recently undone move, and \texttt{hist\_free}, which stores old records that can be reused. Each record is linked through its memory address.
+
+\subsection*{Snapshot Record}
+Each record has a 20-byte header followed by the board payload, rounded up to a multiple of 16 bytes with $\mathrm{align}_{16}(20 + \text{payload bytes})$. When \texttt{format} is 1 (raw), the payload is $4 \cdot N^2$ bytes. When \texttt{format} is 0 (packed), the payload is $4 \cdot \lceil N^2 / 8 \rceil$ bytes. The header is organized as follows:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Field} & Address / Record \\
+\cline{2-2}
+\texttt{0} & prev / next-free pointer & lower addresses / newer stack records \\ \cline{2-2}
+\texttt{4} & total allocated capacity & \\ \cline{2-2}
+\texttt{8} & format: \texttt{0} packed, \texttt{1} raw & \\ \cline{2-2}
+\texttt{12} & saved score & \\ \cline{2-2}
+\texttt{16} & saved LCG seed & \\ \cline{2-2}
+\texttt{20+} & board payload & higher addresses / older records \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsection*{4-Bit Packing Codes}
+\subsubsection*{Packing Layout}
+When all cells fit in 4 bits, \texttt{pack\_board} encodes each cell to minimize storage use. Eight cells share one 32-bit word, with the first cell in the low nibble (bits 3..0) and unused tail nibbles set to 0. Each cell is encoded using the table below:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{c|l|c|c}
+Board Value & Tile type & 4-Bit Code & Binary \\
+\hline
+\texttt{0} & Empty tile (\texttt{.}) & \texttt{0} & \texttt{0000} \\
+$2^1$ to $2^{13}$ & Numbered tile (\texttt{2} to \texttt{8192}) & \texttt{1} to \texttt{13} & \texttt{0001} to \texttt{1101} \\
+\texttt{-1} & Wall (\texttt{\#}) & \texttt{14} & \texttt{1110} \\
+\texttt{-2} & Portal (\texttt{@}) & \texttt{15} & \texttt{1111} \\
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+\begin{enumerate}
+\item \textbf{Check encodability.} The whole board is scanned before allocating a record. If every cell returns \texttt{0} to \texttt{15}, it sets \texttt{format = 0} and computes the packed payload size $4 \lceil N^2 / 8 \rceil$. If any cell cannot be encoded, it sets \texttt{format = 1} and reverts to using the raw payload.
+
+\item \textbf{Allocate or reuse a record.} Compute the capacity $\mathrm{align}_{16}(20 + \text{payload})$ and search \texttt{hist\_free} for the first record whose saved size at offset \texttt{4} is large enough. If one fits, unlink and reuse it without moving \texttt{sp}. Only when no reusable record fits does it lower \texttt{sp} to leave a new record persistently on the stack.
+
+\item \textbf{Save the state.} The record is linked onto the target list (\texttt{undo\_head} or \texttt{redo\_head}), and the information is stored in the header. If \texttt{format} is 0, \texttt{pack\_board} writes eight 4-bit nibbles per word using the encoder. The first nibble of each word uses \texttt{sw} so unused tail nibbles stay 0. If \texttt{format} is 1, the $N^2$ raw words are copied directly.
+
+\item \textbf{Update history on moves.} In \texttt{main\_move}, \texttt{main} pushes the pre-move state onto \texttt{undo\_head} before calling \texttt{make\_move}. If the board changed, the snapshot stays on \texttt{undo\_head} and moves the entire \texttt{redo\_head} chain into \texttt{hist\_free}. If nothing moved, it discards the speculative pre-move snapshot without changing the logical undo/redo history.
+
+\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main} and the target list is non-empty, the current state is pushed onto the opposite list and then the target list is called.
+
+\item \textbf{Restore and recycle.} Open the most recent saved game state and restore the game state (board, score, seed, etc.). Once restored, hand that used save slot to \texttt{hist\_free}, then jump back to the main game.
+\end{enumerate}
+
+\clearpage
+
+\section*{Recursive DFS Traversal}
+
+The recursive Depth-First Search (DFS) solver is implemented in \texttt{engine.s} inside \texttt{solve\_dfs} and called when the user enters \texttt{H}. It searches up to a requested depth $D$ (1 to 5) to find the direction that maximizes the additional score gain via simulation.
+
+\subsection*{Stack Frame Layout}
+
+Each recursive call allocates a dynamic frame of $64 + \mathrm{align}_{16}(4N^2)$ bytes on the stack. The frame is organized as follows:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{64(sp)} and up & local board copy & $N \times N$ cells ($\mathrm{align}_{16}(4N^2)$ bytes) \\ \cline{2-2}
+\texttt{63(sp)--48(sp)} & unused & padding \\ \cline{2-2}
+\texttt{44(sp)} & \texttt{alloc\_size} & total frame size ($64 + \mathrm{align}_{16}(4N^2)$) \\ \cline{2-2}
+\texttt{40(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{36(sp)--0(sp)} & saved \texttt{s0}--\texttt{s9} & caller's saved registers, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+
+\begin{enumerate}
+    \item \textbf{Invoke} When the user enters \texttt{H}, \texttt{main\_hint} reads the search depth $D$ (1 to 5) from the console and calls \texttt{solve\_dfs}.
+
+    \item \textbf{Base case.} If the remaining search depth is less than or equal to 0, branch to \texttt{solve\_dfs\_base} and return \texttt{a0 = -1} and \texttt{a1 = 0} immediately to end recursion.
+
+    \item \textbf{Copy and move.} Copy all words from the caller's board into the local working copy, then perform each directional move (\texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}). If a move does not change the board, skip that direction and advance to the next one. Otherwise, save the obtained merge points and copy the current seed.
+
+    \item \textbf{Simulate deterministic spawn.} If spawn mode is \texttt{1}, count the empty cells (value \texttt{0}) on the local board copy. If at least one empty cell exists, advance the 31-bit LCG ($S_{k+1} = (1103515245 \cdot S_k + 12345) \bmod 2^{31}$) twice and keep the updated seed. Use the resulting $S_1$ to select the empty cell as the spawn location and $S_2 \bmod 10$ to select the tile value (\texttt{2} or \texttt{4}), then write it into the local board copy. The global seed is never modified.
+
+    \item \textbf{Recurse into the next depth.} Repeatedly call \texttt{solve\_dfs} with the same parameters but a decremented depth as long as depth $> 1$. Add the returned future gain to the current direction's merge points.
+
+    \item \textbf{Update the best move.} If the current move is the first valid move or its total gain is strictly greater than the best gain so far, save this direction as the best move. Repeat until all four directions have been tested.
+
+    \item \textbf{Return.} Return the best direction (or \texttt{-1} if no move changed the board) and the best gain that move can achieve.
+
+    \item \textbf{Display the hint.} In \texttt{main\_hint}, compute $\texttt{MAX\_SCORE} = \texttt{current\_score} + \texttt{best\_gain}$ and print \texttt{HINT: <DIR> <MAX\_SCORE>} to the console, where \texttt{<DIR>} is \texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}, or \texttt{NONE} if \texttt{best\_dir} is \texttt{-1}. When using the Bitmap Display, the outer edge of the board corresponding to the provided direction displays a cyan strip and a white arrow.
+ 
+\end{enumerate}
+
 \end{document}
