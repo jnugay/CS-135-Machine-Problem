@@ -19,7 +19,7 @@
 #    export JAVA=java
 #    "$JAVA" -jar tools/rars1_6.jar ae1 se2 nc sm main.s <tests/sample3.in> sample3.out
 #    diff -u -B -w tests/sample3.expected sample3.out
-# DOES NOT PASS YET
+# PASSED
 
 # 2. No output means it passed
 

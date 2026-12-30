@@ -116,14 +116,24 @@ main_check_n:
     lw t0, 0(t0)
     mul s0, t0, t0 # s0 = cells left to read
     la s1, board # s1 = address of the next cell
+    li s2, 0 # s2 = number of portals
     
 main_read_cell:
     li a7, 5
     ecall
+    li t0, -2
+    blt a0, t0, main_error # no cell can be below -2
+    bne a0, t0, main_read_cell_save
+    addi s2, s2, 1 # count the portals
+main_read_cell_save:
     sw a0, 0(s1)
     addi s1, s1, 4
     addi s0, s0, -1
     bnez s0, main_read_cell
+    beqz s2, main_cells_ok
+    li t0, 2
+    bne s2, t0, main_error # portals must be 0 or 2
+main_cells_ok:
 
     # set score = 0, then print the starting board
     la t0, score
@@ -131,6 +141,9 @@ main_read_cell:
     jal ra, print_state
     
     # render using graphics
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_command # no drawing outside live mode
     la a0, board  # a0 = addr of board
     la t0, board_n 
     lw a1, 0(t0) # a1 = N
@@ -199,6 +212,9 @@ main_history:
     jal ra, restore_linked_snapshot # go back to the saved state
 main_history_print:
     jal ra, print_state # print even if nothing changed
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_command # no drawing outside live mode
     la a0, board
     la t0, board_n
     lw a1, 0(t0)
@@ -244,6 +260,9 @@ main_move_changed:
     add t1, t1, a0 
     sw t1, 0(t0) 
 
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_move_clear_redo # no drawing outside live mode
     la a0, old_board # a0 = old_board address
     la a1, board # a1 = new board address
     la t0, board_n # load address of N
@@ -251,6 +270,7 @@ main_move_changed:
     mv a3, s4 # a3 = direction (0=W, 1=A, 2=S, 3=D)
     jal ra, animate_move # draw 3 intermediate slide frames
     
+main_move_clear_redo:
     la a0, redo_head
     jal ra, clear_history # a new move means nothing to redo
     
@@ -294,6 +314,9 @@ main_move_check_over:
     bnez a0, main_game_over
     
     jal ra, print_state # print even if nothing moved
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_command # no drawing outside live mode
     la a0, board
     la t0, board_n
     lw a1, 0(t0)
@@ -302,11 +325,15 @@ main_move_check_over:
     j main_command
     
 main_game_over:
+    la t0, live_mode
+    lw t0, 0(t0)
+    beqz t0, main_game_over_print # no drawing outside live mode
     la a0, board
     la t0, board_n
     lw a1, 0(t0)
     li a2, -1
     jal ra, render_board
+main_game_over_print:
     jal ra, print_game_over
     li a7, 10
     ecall
