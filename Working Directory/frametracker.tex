@@ -144,17 +144,19 @@ Five registers need 20 bytes, which is rounded up to 32.
 \texttt{transform\_board} calls no other function and uses only \texttt{a} and
 \texttt{t} registers, so there is nothing to save.
 
-\subsubsection*{\texttt{make\_move} (320 bytes)}
+\subsubsection*{\texttt{make\_move} (1344 bytes)}
 
 \texttt{make\_move} calls \texttt{transform\_board}, so it must save
-\texttt{ra}. It allocates 320 bytes directly: 52 bytes for 13 saved
-registers, 256 bytes for the \texttt{flags}, and 12 bytes of padding.
+\texttt{ra}. It allocates 1344 bytes directly: 52 bytes for 13 saved
+registers, 12 bytes of padding, 256 bytes for the \texttt{flags}, and 1024 bytes
+($16 \times 16 = 256$ words $\times 4$ bytes) for a copy of the original board.
 
 \begin{center}
 \renewcommand{\arraystretch}{1.3}
 \begin{tabular}{r|c|l}
 \multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
 \cline{2-2}
+\texttt{1343(sp)--320(sp)} & original board & copy for checking if the board changed \\ \cline{2-2}
 \texttt{319(sp)--64(sp)} & \texttt{flags} & flag per cell \\ \cline{2-2}
 \texttt{63(sp)--52(sp)} & unused & padding \\ \cline{2-2}
 \texttt{48(sp)} & saved \texttt{s11} & base address of \texttt{flags} \\ \cline{2-2}
@@ -425,7 +427,8 @@ Bit & Meaning when set & Purpose \\
 \subsection*{Steps}
 
 \begin{enumerate}
-    \item \textbf{Find the portals.} Go through the whole board, set all flags to 0, and
+    \item \textbf{Save the board and find the portals.} Copy the original board into the
+    frame of \texttt{make\_move}. Then go through the whole board, set all flags to 0, and
     save the row and column of each portal. Tiles can only teleport if there are exactly
     2 portals.
 
@@ -458,6 +461,11 @@ Bit & Meaning when set & Purpose \\
 
     \item \textbf{Go to the next line.} After the last portal in the line, go back to step 2
     for the next line until all lines are done.
+
+    \item \textbf{Check if the board changed.} After changing the board back, compare it
+    with the saved copy. This is needed because tiles can go through the portals and end
+    up where they started, like \texttt{@ 2 4 .\ @} with \texttt{A}. If all cells are the
+    same, the move is a no-op.
 \end{enumerate}
 
 A tile can only teleport once per move, so the loop always ends.
@@ -465,7 +473,8 @@ A tile can only teleport once per move, so the loop always ends.
 \subsection*{Our reading of Section 2.3}
 
 Section 2.3 says to process lines in natural order and to ``resolve non-teleporting
-slides within each line before its portal transfers.'' We found two parts of this that
+slides within each line before its portal transfers so destination space is up to
+date.'' We found two parts of this that
 can be read in two ways, and the final board can be different for each.
 
 \subsubsection*{1. Do equal tiles merge before they enter a portal?}
@@ -520,7 +529,10 @@ Before \texttt{A} & Our choice & Other reading \\[4pt]
 \end{center}
 
 We chose line by line because the section says to go through the lines in order, and
-``its portal transfers'' talks about the transfers of that one line.
+``its portal transfers'' talks about the transfers of that one line. With this,
+the destination space is up to date when the exit is in the same line or an earlier line.
+If the exit is in a later line, the tile uses that line as it is before it slides, like in
+the example above.
 
 \clearpage
 

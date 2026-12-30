@@ -859,10 +859,10 @@ transform_board_done:
 make_move: # do one whole move
 # in : a0 = board address, a1 = N, a2 = direction (0 W, 1 A, 2 S, 3 D)
 # out: a0 = gain, a1 = 1 if the board changed, else 0
-# FOR Stack frame documentation, 320 bytes (allocate directly instead of calling macro)
+# FOR Stack frame documentation, 1344 bytes (allocate directly instead of calling macro)
 #0 ra | 4 s0 | 8 s1 | 12 s2 | 16 s3 | 20 s4 | 24 s5 | 28 s6 | 32 s7
 #36 s8 | 40 s9 | 44 s10 | 48 s11 | 52-63 padding | 64-319 flags (256 bytes)
-    addi sp, sp, -320
+    addi sp, sp, -1344
     sw ra, 0(sp)
     sw s0, 4(sp)
     sw s1, 8(sp)
@@ -884,6 +884,18 @@ make_move: # do one whole move
     li s4, 0 # s4 = changed
     li s5, 0 # s5 = row
     addi s11, sp, 64 # s11 = base address of flags
+
+    # save the original board, it is compared with final board at the end
+    mul t0, s1, s1 # t0 = cells left to copy
+    mv t1, s0 # t1 = current cell of the board
+    addi t2, sp, 320 # t2 = current cell of the original board copy
+make_move_save_original:
+    lw t3, 0(t1)
+    sw t3, 0(t2)
+    addi t1, t1, 4
+    addi t2, t2, 4
+    addi t0, t0, -1
+    bnez t0, make_move_save_original
 
     # transform the board so the move becomes a left slide
     # W: transpose | A: nothing | S: transpose then reverse | D: reverse
@@ -1178,6 +1190,25 @@ make_move_transpose_back:
     jal ra, transform_board
 
 make_move_done:
+    beqz s4, make_move_return # no tile moved, so the board is the same
+    # tiles moved, but portals can bring them back to where they started
+    li s4, 0 # changed = 0 until a different cell is found
+    mul t0, s1, s1 # t0 = cells left to compare
+    mv t1, s0 # t1 = current cell of the final board
+    addi t2, sp, 320 # t2 = current cell of the original board copy
+make_move_compare:
+    lw t3, 0(t1)
+    lw t4, 0(t2)
+    bne t3, t4, make_move_differs
+    addi t1, t1, 4
+    addi t2, t2, 4
+    addi t0, t0, -1
+    bnez t0, make_move_compare
+    j make_move_return # every cell is the same, changed stays 0
+make_move_differs:
+    li s4, 1 # changed = 1
+
+make_move_return:
     mv a0, s3
     mv a1, s4
     
@@ -1195,7 +1226,7 @@ make_move_done:
     lw s10, 44(sp)
     lw s11, 48(sp)
     
-    addi sp, sp, 320
+    addi sp, sp, 1344
     ret
     
 # the succeeding part handles the bonus 3
@@ -2340,6 +2371,14 @@ animate_move_direction_done:
     
 animate_move_step_loop:
     sw t0, 32(sp)# save current step
+    #clear the display so the previous frame and hint do not stay
+    li a0, 0
+    li a1, 0
+    li a2, 256
+    li a3, 256
+    la t0, color_background
+    lw a4, 0(t0)
+    jal t6, render_board_fill_rectangle
     
     #pass A: draw empty cell, wall, portal
     li s5, 0 #s5 = row counter
