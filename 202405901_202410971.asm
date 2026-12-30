@@ -861,7 +861,7 @@ make_move: # do one whole move
 # out: a0 = gain, a1 = 1 if the board changed, else 0
 # FOR Stack frame documentation, 1344 bytes (allocate directly instead of calling macro)
 #0 ra | 4 s0 | 8 s1 | 12 s2 | 16 s3 | 20 s4 | 24 s5 | 28 s6 | 32 s7
-#36 s8 | 40 s9 | 44 s10 | 48 s11 | 52-63 padding | 64-319 flags (256 bytes)
+#36 s8 | 40 s9 | 44 s10 | 48 s11 | 52-63 padding | 64-319 flags (256 bytes) | 320-1343 original board
     addi sp, sp, -1344
     sw ra, 0(sp)
     sw s0, 4(sp)
