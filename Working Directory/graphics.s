@@ -1,4 +1,3 @@
-
 .data
 # define color using 0x00RRGGBB format
     color_text: .word 0x00000000#text 
@@ -583,6 +582,14 @@ animate_move_direction_done:
     
 animate_move_step_loop:
     sw t0, 32(sp)# save current step
+    #clear the display so the previous frame and hint do not stay
+    li a0, 0
+    li a1, 0
+    li a2, 256
+    li a3, 256
+    la t0, color_background
+    lw a4, 0(t0)
+    jal t6, render_board_fill_rectangle
     
     #pass A: draw empty cell, wall, portal
     li s5, 0 #s5 = row counter
@@ -725,4 +732,3 @@ animate_move_foreground_next:
     lw s11, 44(sp)
     addi sp, sp, 96
     ret
-    
