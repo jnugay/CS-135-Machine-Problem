@@ -313,7 +313,7 @@ These are helper functions called by \texttt{push\_snapshot}, \texttt{pack\_boar
 \end{center}
 
 \subsubsection*{\texttt{render\_board\_draw\_tile}, \texttt{render\_board\_draw\_hint}, \texttt{render\_board\_draw\_glyph}, and \\ \texttt{render\_board\_fill\_rectangle} (no frame)}
-These are frameless helper functions used by \texttt{render\_board} and \texttt{animate\_move}. In order, their return addresses are stored directly in \texttt{ra}, \texttt{ra}, \texttt{t5}, and \texttt{t6}. \texttt{render\_board\_fill\_rectangle} and \texttt{render\_board\_draw\_hint} use \texttt{a} and \texttt{t} registers. \texttt{render\_board\_draw\_glyph} and \texttt{render\_board\_draw\_tile} also use the \texttt{s} registers (\texttt{s7}--\texttt{s11}) as a buffer. Changing \texttt{s7}--\texttt{s11} is safe because both outer functions save them on entry and restore them before returning.
+\sloppy These are frameless helper functions used by \texttt{render\_board} and \texttt{animate\_move}. In order, their return addresses are stored directly in \texttt{ra}, \texttt{ra}, \texttt{t5}, and \texttt{t6}. \texttt{render\_board\_fill\_rectangle} and \texttt{render\_board\_draw\_hint} use \texttt{a} and \texttt{t} registers. \texttt{render\_board\_draw\_glyph} and \texttt{render\_board\_draw\_tile} also use the \texttt{s} registers (\texttt{s7}--\texttt{s11}) as a buffer. Changing \texttt{s7}--\texttt{s11} is safe because both outer functions save them on entry and restore them before returning.
 
 \clearpage
 
@@ -443,7 +443,7 @@ We chose line by line because the section says to go through the lines in order,
 \section*{Undo/Redo Stack-Pointer Management and Packing Layout}
 
 \subsection*{Undo/Redo Stack-Pointer Management}
-Undo and redo history is handled in \texttt{history.s} using linked snapshot records allocated on the stack. Only three 4-byte head pointers are used for storage: \texttt{undo\_head} to undo the most recent effective move, \texttt{redo\_head} to redo the most recently undone move, and \texttt{hist\_free}, which stores old records that can be reused. Each record is linked through its memory address.
+Undo and redo history is handled in \texttt{history.s} using linked snapshot records allocated on the stack. Only three 4-byte head pointers are used for storage: \texttt{undo\_head} to undo the most recent effective move, \texttt{redo\_head} to redo the most recently undone move, and \texttt{hist\_free}, which stores old records that can be reused. Each record is linked through its memory address. \texttt{sp} is never raised back after saving a record, since the records must stay on the stack.
 
 \subsection*{Snapshot Record}
 Each record has a dynamic storage of $\mathrm{align}_{16}(20 + \text{payload bytes})$. When \texttt{format} is 1 (raw), the payload is $4 \cdot N^2$ bytes. When \texttt{format} is 0 (packed), the payload is $4 \cdot \lceil N^2 / 8 \rceil$ bytes. The header is organized as follows:
@@ -482,13 +482,13 @@ $2^1$ to $2^{13}$ & Numbered tile (\texttt{2} to \texttt{8192}) & \texttt{1} to 
 \begin{enumerate}
 \item \textbf{Check encodability.} The whole board is scanned before allocating a record. If every cell of the board fits the 4-bit limit then encoding is allowed. Else, if any cell cannot be encoded then revert back to using the raw payload.
 
-\item \textbf{Reuse or allocate a record.} Search \texttt{hist\_free} for the first record whose size is enough to cater the new record and reuse it for storage. When no reusable record fits, allocate a new memory from the stack. 
+\item \textbf{Reuse or allocate a record.} Search \texttt{hist\_free} for the first record whose size is enough to fit the new record and reuse it for storage. When no reusable record fits, allocate new memory from the stack. 
 
 \item \textbf{Save the state.} The record is linked onto the target list (\texttt{undo\_head} or \texttt{redo\_head}), and the information is stored in the stack. If \texttt{format} is packed, encode all cells using the packing layout. Else, if \texttt{format} is raw, the raw words are copied directly.
 
-\item \textbf{Update history on moves.} Before making a move, \texttt{main} saves a backup of the current board to the undo list. If the move actually changes the board, that backup stays on the undo list. When nothing moves, the backup is simply discarded, leaving the undo and redo history unchanged.
+\item \textbf{Update history on moves.} Before making a move, \texttt{main} saves a backup of the current board to the undo list. If the move actually changes the board, that backup stays on the undo list, and the redo list is cleared by moving its records to \texttt{hist\_free}. When nothing moves, the backup is simply discarded, leaving the undo and redo history unchanged.
 
-\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main}, the current state is pushed onto the opposite list and then the newest record in the target list is restored.
+\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main} and the target list is not empty, the current state is pushed onto the opposite list and then the newest record in the target list is restored.
 
 \item \textbf{Restore and recycle.} Open the most recent saved game state and restore the game state (board, score, seed, etc.). Once restored, hand that used save slot to \texttt{hist\_free}, then jump back to the main game.
 \end{enumerate}
@@ -519,9 +519,9 @@ Each recursive call allocates a dynamic frame of $64 + \mathrm{align}_{16}(4N^2)
 \subsection*{Steps}
 
 \begin{enumerate}
-    \item \textbf{Invoke} When the user enters \texttt{H}, \texttt{main\_hint} reads the search depth $D$ (1 to 5) from the console and perform recursive DFS traversal.
+    \item \textbf{Invoke.} When the user enters \texttt{H}, \texttt{main\_hint} reads the search depth $D$ (1 to 5) from the console and performs recursive DFS traversal.
 
-    \item \textbf{Base case.} If the search depth is less than or equal to 0, then there is no more moves left to check. Return no move and 0 points to end the recursion.
+    \item \textbf{Base case.} If the search depth is less than or equal to 0, then there are no more moves left to check. Return no move and 0 points to end the recursion.
 
     \item \textbf{Copy and move.} Create a copy of the live board in a local copy to prevent any accidental changes. Then perform each directional move (\texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}). If a move does not change the board, skip that direction and advance to the next one. Otherwise, save the points of the corresponding move.
 
