@@ -1,0 +1,624 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{indentfirst}
+\usepackage{amsmath}
+\begin{document}
+
+\noindent Macatangay, Alyanna Mikaye B. \hfill 12/30/26 \\
+Ugay, John Edward N.
+
+\begin{center}
+\LARGE\textbf{CMSC 135 MP: 2048 with Portals \\ Documentation}
+\end{center}
+
+\section*{Deliverables}
+
+\begin{itemize}
+\item \textbf{Code (\texttt{.asm}):} the whole program in one file. It combines \texttt{main.s}
+(input, printing, and commands), \texttt{engine.s} (moves, portals, and hint solver),
+\texttt{history.s} (undo, redo, and packing), and \texttt{graphics.s} (bitmap and keyboard).
+\item \textbf{Documentation (\texttt{.pdf}):} this file. It has the stack frames, portal algorithm,
+undo/redo and packing, and recursive DFS.
+\end{itemize}
+
+\section*{How to Run}
+
+Open the \texttt{.asm} file in RARS v1.6 and assemble it. The first number typed in Run I/O
+picks the mode:
+
+\begin{itemize}
+\item \textbf{\texttt{2} to \texttt{16}:} normal input. This number is $N$, followed by the
+seed, spawn mode, cells, and commands.
+\item \textbf{\texttt{1}:} live mode with the bitmap and keyboard. It asks for $N$ and makes a
+new board.
+\item \textbf{\texttt{-2}:} makes a new board like live mode, but uses normal input and no bitmap.
+\end{itemize}
+
+To play in live mode:
+
+\begin{enumerate}
+\item Open \textbf{Tools $>$ Bitmap Display}. Set the unit width and height to 1, the display
+width and height to 256, and the base address to \texttt{0x10040000 (heap)}. Click
+\textbf{Connect to Program}.
+\item Open \textbf{Tools $>$ Keyboard and Display MMIO Simulator} and click \textbf{Connect to
+Program}.
+\item Run the program, then type \texttt{1} and $N$ in Run I/O.
+\item Press \texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}, \texttt{U}, \texttt{R}, \texttt{H},
+or \texttt{Q} in the keyboard window. For \texttt{H}, type the depth in Run I/O.
+\end{enumerate}
+
+\clearpage
+
+\section*{Stack Frames}
+
+In every stack frame diagram, higher addresses are at the top. Each saved slot holds the old
+value of a register, and the last column says what the function uses that register
+for.
+
+Every frame size is a multiple of 16 because Section 8.1 of the specifications
+rounds its 56-byte frame up to 64 bytes to keep \texttt{sp} aligned. We did the same
+for all our functions. If a function needs less space, the extra bytes are just
+padding.
+
+\subsection*{Functions in \texttt{main.s}}
+
+\subsubsection*{\texttt{main} (no frame)}
+
+\texttt{main} only rounds \texttt{sp} down to a multiple of 16. It ends with the
+exit system call and never returns, so it has nothing to restore. While the game
+runs, take note that \texttt{push\_snapshot} may leave saved boards on the stack below this point.
+
+\subsubsection*{\texttt{print\_state} (32 bytes)}
+
+Five registers need 20 bytes, which is rounded up to 32.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s0} & board address \\ \cline{2-2}
+\texttt{20(sp)} & saved \texttt{s1} & $N$ \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s2} & row $r$ \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s3} & column $c$ \\ \cline{2-2}
+\texttt{8(sp)} & unused & padding \\ \cline{2-2}
+\texttt{4(sp)} & unused & padding \\ \cline{2-2}
+\texttt{0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\subsubsection*{\texttt{spawn\_tile} (no frame)}
+
+\texttt{spawn\_tile} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
+
+\subsubsection*{\texttt{is\_game\_over} (1088 bytes)}
+
+\texttt{is\_game\_over} uses 1024 bytes ($16 \times 16 = 256$ words $\times 4$ bytes) + 64 bytes = 1088 bytes total.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{1087(sp)--64(sp)} & board copy & local copy for checking valid moves \\ \cline{2-2}
+\texttt{63(sp)--20(sp)} & unused & padding \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s3} & direction counter (\texttt{0}--\texttt{3}) \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s2} & total cell count ($N \times N$) \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s1} & $N$ \\ \cline{2-2}
+\texttt{4(sp)} & saved \texttt{s0} & board address \\ \cline{2-2}
+\texttt{0(sp)} & saved \texttt{ra} & return address, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsubsection*{\texttt{print\_game\_over} (16 bytes)}
+
+\texttt{print\_game\_over} only saves \texttt{ra} before calling \texttt{print\_state}.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{8(sp)} & unused & padding \\ \cline{2-2}
+\texttt{4(sp)} & unused & padding \\ \cline{2-2}
+\texttt{0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\subsection*{Functions in \texttt{engine.s}}
+
+\subsubsection*{\texttt{slide\_line} (no frame)}
+
+\texttt{slide\_line} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
+
+\subsubsection*{\texttt{transform\_board} (no frame)}
+
+\texttt{transform\_board} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
+
+\subsubsection*{\texttt{make\_move} (320 bytes)}
+
+\texttt{make\_move} calls \texttt{transform\_board}, so it must save
+\texttt{ra}. It allocates 320 bytes directly: 52 bytes for 13 saved
+registers, 256 bytes for the \texttt{flags}, and 12 bytes of padding.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{319(sp)--64(sp)} & \texttt{flags} & flag per cell \\ \cline{2-2}
+\texttt{63(sp)--52(sp)} & unused & padding \\ \cline{2-2}
+\texttt{48(sp)} & saved \texttt{s11} & base address of \texttt{flags} \\ \cline{2-2}
+\texttt{44(sp)} & saved \texttt{s10} & column $c$ (portal scan) \\ \cline{2-2}
+\texttt{40(sp)} & saved \texttt{s9} & portal 1 column (\texttt{p1\_c}) \\ \cline{2-2}
+\texttt{36(sp)} & saved \texttt{s8} & portal 1 row (\texttt{p1\_r}) \\ \cline{2-2}
+\texttt{32(sp)} & saved \texttt{s7} & portal 0 column (\texttt{p0\_c}) \\ \cline{2-2}
+\texttt{28(sp)} & saved \texttt{s6} & portal 0 row (\texttt{p0\_r}) \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s5} & row $r$ \\ \cline{2-2}
+\texttt{20(sp)} & saved \texttt{s4} & changed flag \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s3} & total points \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s2} & direction \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s1} & $N$ \\ \cline{2-2}
+\texttt{4(sp)} & saved \texttt{s0} & board address \\ \cline{2-2}
+\texttt{0(sp)} & saved \texttt{ra} & return address, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\subsubsection*{\texttt{solve\_dfs} ($64 + \mathrm{align}_{16}(4N^2)$ bytes)}
+\texttt{solve\_dfs} calls \texttt{make\_move} and itself, so it must save
+\texttt{ra} and \texttt{s0}--\texttt{s9}. Each call also needs its own copy of the
+board. The size of the copy depends on $N$, so small boards use less stack space.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{64(sp)} and up & board copy & local $N \times N$ copy ($\mathrm{align}_{16}(4N^2)$ bytes) \\ \cline{2-2}
+\texttt{63(sp)--48(sp)} & unused & padding \\ \cline{2-2}
+\texttt{44(sp)} & alloc size & total frame size ($64 + \mathrm{align}_{16}(4N^2)$) \\ \cline{2-2}
+\texttt{40(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{36(sp)} & saved \texttt{s9} & current direction's total gain \\ \cline{2-2}
+\texttt{32(sp)} & saved \texttt{s8} & total cell count ($N \times N$) \\ \cline{2-2}
+\texttt{28(sp)} & saved \texttt{s7} & best gain so far \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s6} & best direction \\ \cline{2-2}
+\texttt{20(sp)} & saved \texttt{s5} & current direction \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s4} & spawn mode \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s3} & seed \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s2} & remaining depth \\ \cline{2-2}
+\texttt{4(sp)} & saved \texttt{s1} & $N$ \\ \cline{2-2}
+\texttt{0(sp)} & saved \texttt{s0} & board address, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\subsection*{Functions in \texttt{history.s}}
+
+\subsubsection*{\texttt{push\_snapshot} (16 bytes, may leave a record)}
+
+\texttt{push\_snapshot} first checks if every cell can be packed. It calls \texttt{pack\_board\_encode\_tile} for each cell, 
+so it uses a 16-byte frame during the check. This frame is removed before the record is made.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s0} & current cell address \\ \cline{2-2}
+\texttt{4(sp)} & saved \texttt{s1} & remaining cells \\ \cline{2-2}
+\texttt{0(sp)} & list head & address of \texttt{undo\_head} or \texttt{redo\_head}, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+If there is no old record to reuse, it lowers \texttt{sp} and leaves the record below on
+the stack. The record takes $20 + 4\lceil N^2/8 \rceil$ bytes if the board is packed, or
+$20 + 4N^2$ bytes if it is not, rounded up to a multiple of 16.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{20(sp)} and up & board copy & packed (4 bits per cell) or raw (4 bytes per cell), then padding \\ \cline{2-2}
+\texttt{16(sp)} & seed & saved seed \\ \cline{2-2}
+\texttt{12(sp)} & score & saved score \\ \cline{2-2}
+\texttt{8(sp)} & format & 0 (packed) or 1 (raw) \\ \cline{2-2}
+\texttt{4(sp)} & record size & size of this record in bytes \\ \cline{2-2}
+\texttt{0(sp)} & next record & address of the next record, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+If the board is packed, it uses another 16-byte frame while it calls
+\texttt{pack\_board}, with only \texttt{ra} saved at \texttt{12(sp)}. This frame is below
+any new record, so removing it does not remove the record.
+
+\clearpage
+
+\subsubsection*{\texttt{restore\_linked\_snapshot} (16 bytes)}
+
+It only uses this frame when the record is packed, because that is when it calls
+\texttt{unpack\_board}. It ends with a jump to \texttt{discard\_snapshot} instead of a
+function call, so \texttt{ra} does not change.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{8(sp)} & list head & address of \texttt{undo\_head} or \texttt{redo\_head} \\ \cline{2-2}
+\texttt{4(sp)} & unused & padding \\ \cline{2-2}
+\texttt{0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsubsection*{\texttt{discard\_snapshot} and \texttt{clear\_history} (no frame)}
+
+These functions call no other function and use only \texttt{a} and \texttt{t} registers,
+so there is nothing to save.
+
+\subsubsection*{\texttt{pack\_board} and \texttt{unpack\_board} (32 bytes)}
+
+These functions each call one small helper that encodes or decodes a cell, so they must
+save \texttt{ra}. They use the same frame.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s0} & current cell address \\ \cline{2-2}
+\texttt{20(sp)} & saved \texttt{s1} & address of the packed words \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s2} & total cell count ($N \times N$) \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s3} & cell index \\ \cline{2-2}
+\texttt{8(sp)--0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsubsection*{\texttt{pack\_board\_encode\_tile} and \texttt{unpack\_board\_decode\_tile} (no frame)}
+
+These are helper functions called by \texttt{push\_snapshot}, \texttt{pack\_board}, and \texttt{unpack\_board}. They make no nested calls, keep \texttt{ra} untouched, and use only \texttt{a} and \texttt{t} registers, so there is nothing to save.
+
+\clearpage
+
+\subsection*{Functions in \texttt{graphics.s}}
+
+\subsubsection*{\texttt{poll\_key} (no frame)}
+
+\texttt{poll\_key} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
+
+\subsubsection*{\texttt{render\_board} (64 bytes)}
+\texttt{render\_board} calls its internal drawing helpers so it allocates a 64-byte frame.
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{60(sp)} & saved \texttt{ra} & return address \\
+\cline{2-2}
+\texttt{56(sp)} & saved \texttt{s0} & board address \\
+\cline{2-2}
+\texttt{52(sp)} & saved \texttt{s1} & $N$  \\
+\cline{2-2}
+\texttt{48(sp)} & saved \texttt{s2} & hint direction \\
+\cline{2-2}
+\texttt{44(sp)} & saved \texttt{s3} & cell pitch $C = \lfloor 240 / N \rfloor$ \\
+\cline{2-2}
+\texttt{40(sp)} & saved \texttt{s4} & tile side length ($C - 2$) \\
+\cline{2-2}
+\texttt{36(sp)} & saved \texttt{s5} & row $r$ \\
+\cline{2-2}
+\texttt{32(sp)} & saved \texttt{s6} & column $c$ \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{s7} & pixel $x$ ($9 + cC$) \\
+\cline{2-2}
+\texttt{24(sp)} & saved \texttt{s8} & pixel $y$ ($9 + rC$) \\
+\cline{2-2}
+\texttt{20(sp)} & saved \texttt{s9} & tile value / glyph base $x$ \\
+\cline{2-2}
+\texttt{16(sp)} & saved \texttt{s10} & text/symbol color \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{s11} & glyph scale \\
+\cline{2-2}
+\texttt{11(sp)} & unused & padding \\
+\cline{2-2}
+\texttt{10(sp)} & digit index & digit loop index \\
+\cline{2-2}
+\texttt{9(sp)--0(sp)} & buffer & reversed decimal digits, \texttt{sp} points here \\
+\cline{2-2}
+\end{tabular}
+\end{center}
+
+\clearpage
+
+\subsubsection*{\texttt{animate\_move} (96 bytes)}
+\texttt{animate\_move} calls \texttt{render\_board}, so it allocates 96 bytes.
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{92(sp)} & saved \texttt{ra} & return address \\
+\cline{2-2}
+\texttt{88(sp)} & saved \texttt{s0} & old board address \\
+\cline{2-2}
+\texttt{84(sp)} & saved \texttt{s1} & new board address \\
+\cline{2-2}
+\texttt{80(sp)} & saved \texttt{s2} & $N$ \\
+\cline{2-2}
+\texttt{76(sp)} & saved \texttt{s3} & cell pitch $C = \lfloor 240 / N \rfloor$ \\
+\cline{2-2}
+\texttt{72(sp)} & saved \texttt{s4} & tile side length ($C - 2$) \\
+\cline{2-2}
+\texttt{68(sp)} & saved \texttt{s5} & row $r$ \\
+\cline{2-2}
+\texttt{64(sp)} & saved \texttt{s6} & column $c$ \\
+\cline{2-2}
+\texttt{60(sp)} & saved \texttt{s7} & pixel $x$ ($9 + cC$) \\
+\cline{2-2}
+\texttt{56(sp)} & saved \texttt{s8} & pixel $y$ ($9 + rC$) \\
+\cline{2-2}
+\texttt{52(sp)} & saved \texttt{s9} & tile value \\
+\cline{2-2}
+\texttt{48(sp)} & saved \texttt{s10} & text/symbol color \\
+\cline{2-2}
+\texttt{44(sp)} & saved \texttt{s11} & glyph scale \\
+\cline{2-2}
+\texttt{40(sp)} & \texttt{dr} & row direction delta \\
+\cline{2-2}
+\texttt{36(sp)} & \texttt{dc} & column direction delta \\
+\cline{2-2}
+\texttt{32(sp)} & \texttt{step} & animation frame step \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{r} & foreground tile row saved across ray scan \\
+\cline{2-2}
+\texttt{24(sp)} & saved \texttt{c} & foreground tile column saved across ray scan \\
+\cline{2-2}
+\texttt{23(sp)--16(sp)} & unused & padding \\
+\cline{2-2}
+\texttt{15(sp)--0(sp)} & buffer & digit extraction, \texttt{sp} points here \\
+\cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsubsection*{\texttt{render\_board\_draw\_tile}, \texttt{render\_board\_draw\_hint}, \texttt{render\_board\_draw\_glyph}, and \\ \texttt{render\_board\_fill\_rectangle} (no frame)}
+\sloppy These are frameless helper functions used by \texttt{render\_board} and \texttt{animate\_move}. In order, their return addresses are stored directly in \texttt{ra}, \texttt{ra}, \texttt{t5}, and \texttt{t6}. \texttt{render\_board\_fill\_rectangle} and \texttt{render\_board\_draw\_hint} use \texttt{a} and \texttt{t} registers. \texttt{render\_board\_draw\_glyph} and \texttt{render\_board\_draw\_tile} also use the \texttt{s} registers (\texttt{s7}--\texttt{s11}) as a buffer. Changing \texttt{s7}--\texttt{s11} is safe because both outer functions save them on entry and restore them before returning.
+
+\clearpage
+
+\section*{Portal Algorithm}
+
+Portals are handled in \texttt{make\_move} in \texttt{engine.s}. We first
+transpose and/or reverse the board so that every move becomes a move to the left,
+then change it back at the end. This way, we only need to write the logic for one direction.
+
+\subsection*{Flags}
+
+Each cell has one flag byte in the frame of \texttt{make\_move}. All flags start at
+0 in every move, and a flag moves together with its tile.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{c|l|l}
+Bit & Meaning when set & Purpose \\
+\cline{1-3}
+\texttt{0} & the tile has merged & it cannot merge again in this move \\
+\texttt{1} & the tile has teleported & it cannot teleport again in this move \\
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+
+\begin{enumerate}
+    \item \textbf{Find the portals.} Go through the whole board, set all flags to 0, and
+    save the row and column of each portal. Tiles can only teleport if there are exactly
+    2 portals.
+
+    \item \textbf{Slide one line.} Start with the first line. Tiles slide left, and equal
+    tiles merge. Walls and portals block them, so tiles cannot slide or merge past one.
+    This means that tiles beside a portal merge with each other first before one of
+    them enters it.
+
+    \item \textbf{Look for a tile that can teleport.} Go through the same line from left
+    to right. At each portal, check the cell to its right. If there is a tile there and it
+    has not teleported yet, it will try to enter the portal.
+
+    \item \textbf{Find the exit.} The exit is the cell to the left of the other portal. If
+    that cell is also a portal, check the next one to the left. The tile stays where it is
+    if the exit is outside the board, is a wall, is the tile's own cell, or has a tile that
+    it cannot merge with.
+
+    \item \textbf{Move the tile.} If the exit has an equal tile and neither has merged yet,
+    they merge there. If the exit is empty, the tile keeps sliding left until something
+    blocks it, and it can still merge with an equal tile that it reaches. If it ends up
+    back in its own cell, it doesn't teleport.
+
+    \item \textbf{Update the flags.} Set bit \texttt{1} of the tile so that it cannot
+    teleport again. If it merged, the new tile gets the flags of both tiles, and bit
+    \texttt{0} is set so that it cannot merge again. Then clear the cell it came from.
+
+    \item \textbf{Repeat for the same portal.} The tile left a gap, so slide the line
+    again. Another tile may now be beside the portal, so check the same portal again. Move
+    on when no tile there can teleport.
+
+    \item \textbf{Go to the next line.} After the last portal in the line, go back to step 2
+    for the next line until all lines are done.
+\end{enumerate}
+
+A tile can only teleport once per move, so the loop always ends.
+
+\subsection*{Our reading of Section 2.3}
+
+Section 2.3 says to process lines in natural order and to ``resolve non-teleporting
+slides within each line before its portal transfers.'' We found two parts of this that
+can be read in two ways, and the final board can be different for each.
+
+\subsubsection*{1. Do equal tiles merge before they enter a portal?}
+
+The specifications do not say what ``non-teleporting slides'' are, so it can mean:
+
+\begin{itemize}
+\item \textbf{The normal slide (our choice).} All tiles in the line slide and merge
+first, even the ones beside a portal. Below, the two 2s become a 4, then the 4 enters
+the portal.
+\item \textbf{Only tiles that will not teleport.} Tiles that are about to enter a portal
+do not merge first. The two 2s enter the portal one at a time.
+\end{itemize}
+
+\begin{center}
+\frenchspacing
+\begin{tabular}{c@{\hspace{3em}}c@{\hspace{3em}}c}
+Before \texttt{A} & Our choice & Other reading \\[4pt]
+\texttt{@ . 2 2} & \texttt{@ . . .} & \texttt{@ . . .} \\
+\texttt{. . . .} & \texttt{. . . .} & \texttt{. . . .} \\
+\texttt{2 . @ .} & \texttt{2 4 @ .} & \texttt{4 2 @ .} \\
+\texttt{. . . .} & \texttt{. . . .} & \texttt{. . . .} \\
+\end{tabular}
+\end{center}
+
+We chose the first one because Section 2.2 says that equal tiles merge when they
+slide, and it does not say that tiles beside a portal are different. We also only know
+if a tile can teleport after checking the exit, which is already part of the transfer.
+
+\subsubsection*{2. When do the portal transfers of a line happen?}
+
+``Within each line before its portal transfers'' can mean:
+
+\begin{itemize}
+\item \textbf{Line by line (our choice).} One line slides and finishes its teleports
+before the next line starts.
+\item \textbf{All lines first.} All lines slide first, then the teleports happen.
+\end{itemize}
+
+The result changes when the exit is in a line that has not moved yet. Below, the 2
+wants to exit in the last line. In our choice, the 8 has not moved yet, so it blocks the
+2. In the other reading, the 8 has already moved, so the 2 can go through.
+
+\begin{center}
+\frenchspacing
+\begin{tabular}{c@{\hspace{3em}}c@{\hspace{3em}}c}
+Before \texttt{A} & Our choice & Other reading \\[4pt]
+\texttt{. . .} & \texttt{. . .} & \texttt{. . .} \\
+\texttt{@ . 2} & \texttt{@ 2 .} & \texttt{@ . .} \\
+\texttt{. 8 @} & \texttt{8 . @} & \texttt{8 2 @} \\
+\end{tabular}
+\end{center}
+
+We chose line by line because the section says to go through the lines in order, and
+``its portal transfers'' talks about the transfers of that one line.
+
+\clearpage
+
+\section*{Undo/Redo Stack-Pointer Management and Packing Layout}
+
+\subsection*{Undo/Redo Stack-Pointer Management}
+Undo and redo history is handled in \texttt{history.s} using linked snapshot records allocated on the stack. Only three 4-byte head pointers are used for storage: \texttt{undo\_head} to undo the most recent effective move, \texttt{redo\_head} to redo the most recently undone move, and \texttt{hist\_free}, which stores old records that can be reused. Each record is linked through its memory address. \texttt{sp} is never raised back after saving a record, since the records must stay on the stack.
+
+\subsection*{Snapshot Record}
+Each record has a dynamic storage of $\mathrm{align}_{16}(20 + \text{payload bytes})$. When \texttt{format} is 1 (raw), the payload is $4 \cdot N^2$ bytes. When \texttt{format} is 0 (packed), the payload is $4 \cdot \lceil N^2 / 8 \rceil$ bytes. The header is organized as follows:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Field} & Address / Record \\
+\cline{2-2}
+\texttt{0} & prev / next-free pointer & lower addresses / newer stack records \\ \cline{2-2}
+\texttt{4} & total allocated capacity & \\ \cline{2-2}
+\texttt{8} & format: \texttt{0} packed, \texttt{1} raw & \\ \cline{2-2}
+\texttt{12} & saved score & \\ \cline{2-2}
+\texttt{16} & saved LCG seed & \\ \cline{2-2}
+\texttt{20+} & board payload & higher addresses / older records \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsection*{4-Bit Packing Codes}
+\subsubsection*{Packing Layout}
+When all cells fit in 4 bits, \texttt{pack\_board} encodes each cell to minimize storage use. Eight cells share one 32-bit word, with the first cell in the low nibble and unused tail nibbles set to 0. Each cell is encoded using the table below:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{c|l|c|c}
+Board Value & Tile type & 4-Bit Code & Binary \\
+\hline
+\texttt{0} & Empty tile (\texttt{.}) & \texttt{0} & \texttt{0000} \\
+$2^1$ to $2^{13}$ & Numbered tile (\texttt{2} to \texttt{8192}) & \texttt{1} to \texttt{13} & \texttt{0001} to \texttt{1101} \\
+\texttt{-1} & Wall (\texttt{\#}) & \texttt{14} & \texttt{1110} \\
+\texttt{-2} & Portal (\texttt{@}) & \texttt{15} & \texttt{1111} \\
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+\begin{enumerate}
+\item \textbf{Check encodability.} The whole board is scanned before allocating a record. If every cell of the board fits the 4-bit limit then encoding is allowed. Else, if any cell cannot be encoded then revert back to using the raw payload.
+
+\item \textbf{Reuse or allocate a record.} Search \texttt{hist\_free} for the first record whose size is enough to fit the new record and reuse it for storage. When no reusable record fits, allocate new memory from the stack. 
+
+\item \textbf{Save the state.} The record is linked onto the target list (\texttt{undo\_head} or \texttt{redo\_head}), and the information is stored in the stack. If \texttt{format} is packed, encode all cells using the packing layout. Else, if \texttt{format} is raw, the raw words are copied directly.
+
+\item \textbf{Update history on moves.} Before making a move, \texttt{main} saves a backup of the current board to the undo list. If the move actually changes the board, that backup stays on the undo list, and the redo list is cleared by moving its records to \texttt{hist\_free}. When nothing moves, the backup is simply discarded, leaving the undo and redo history unchanged.
+
+\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main} and the target list is not empty, the current state is pushed onto the opposite list and then the newest record in the target list is restored.
+
+\item \textbf{Restore and recycle.} Open the most recent saved game state and restore the game state (board, score, seed, etc.). Once restored, hand that used save slot to \texttt{hist\_free}, then jump back to the main game.
+\end{enumerate}
+
+\clearpage
+
+\section*{Recursive DFS Traversal}
+
+The recursive Depth-First Search (DFS) solver is implemented in \texttt{engine.s} inside \texttt{solve\_dfs} and called when the user enters \texttt{H}. It searches up to a requested depth $D$ (1 to 5) to find the direction that maximizes the additional score gain via simulation.
+
+\subsection*{Stack Frame Layout}
+
+Each recursive call allocates a dynamic frame of $64 + \mathrm{align}_{16}(4N^2)$ bytes on the stack. The frame is organized as follows:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{64(sp)} and up & local board copy & $N \times N$ cells ($\mathrm{align}_{16}(4N^2)$ bytes) \\ \cline{2-2}
+\texttt{63(sp)--48(sp)} & unused & padding \\ \cline{2-2}
+\texttt{44(sp)} & \texttt{alloc\_size} & total frame size ($64 + \mathrm{align}_{16}(4N^2)$) \\ \cline{2-2}
+\texttt{40(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{36(sp)--0(sp)} & saved \texttt{s0}--\texttt{s9} & caller's saved registers, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsection*{Steps}
+
+\begin{enumerate}
+    \item \textbf{Invoke.} When the user enters \texttt{H}, \texttt{main\_hint} reads the search depth $D$ (1 to 5) from the console and performs recursive DFS traversal.
+
+    \item \textbf{Base case.} If the search depth is less than or equal to 0, then there are no more moves left to check. Return no move and 0 points to end the recursion.
+
+    \item \textbf{Copy and move.} Create a copy of the live board in a local copy to prevent any accidental changes. Then perform each directional move (\texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}). If a move does not change the board, skip that direction and advance to the next one. Otherwise, save the points of the corresponding move.
+
+   \item \textbf{Simulate a new tile.} If spawning is turned on and there is at least one empty space left on the board, perform a random simulation to predict which location a tile can spawn. It generates two numbers: the first picks which empty spot gets the new tile, and the second decides whether the tile is a \texttt{2} or a \texttt{4}. It then places that tile on the board copy without changing the live board.
+
+    \item \textbf{Recurse into the next depth.} Repeatedly call \texttt{solve\_dfs} with the same parameters but a decremented depth, as long as depth $> 1$. Add the returned future gain to the current direction's merge points.
+
+    \item \textbf{Update the best move.} If the current move is the first valid move or its total gain is strictly greater than the best gain so far, save this direction as the best move. Repeat until all four directions have been tested.
+
+    \item \textbf{Return.} Return the best direction (or none if no move changed the board) and the best gain that move can achieve.
+
+    \item \textbf{Display the hint.} Compute $\texttt{MAX\_SCORE} = \texttt{current\_score} + \texttt{best\_gain}$ and print \texttt{HINT: <DIR> <MAX\_SCORE>} to the console, where \texttt{<DIR>} is \texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}, or \texttt{NONE} if there is no suitable move. When using the Bitmap Display, the outer edge of the board corresponding to the hinted direction displays a cyan strip and a white arrow.
+ 
+\end{enumerate}
+
+\end{document}
