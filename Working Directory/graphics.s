@@ -519,7 +519,7 @@ render_board_hint_right:
 
 .globl animate_move
 animate_move:
-    # FOR Stack frame documentation, 80 bytes
+    # FOR Stack frame documentation, 96 bytes
    # 92 ra | 88 s0 | 84 s1 | 80 s2 | 76 s3 | 72 s4 | 68 s5 | 64 s6
    # 60 s7 | 56 s8 | 52 s9 | 48 s10 | 44 s11 | 40 dr | 36 dc | 32 step
    # 28 r  | 24 c  | 16-23 padding
