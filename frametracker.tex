@@ -168,14 +168,26 @@ board. The size of the copy depends on $N$, so small boards use less stack space
 
 \subsection*{Functions in \texttt{history.s}}
 
-\subsubsection*{\texttt{push\_snapshot} (no frame, may leave a record)}
+\subsubsection*{\texttt{push\_snapshot} (16 bytes, may leave a record)}
 
-\texttt{push\_snapshot} calls \texttt{pack\_board} and its helper. It keeps
-\texttt{ra} in \texttt{a7}, which they do not change, and uses only \texttt{a} and
-\texttt{t} registers, so it does not need a frame. If there is no old record to
-reuse, it lowers \texttt{sp} and leaves the record below on the stack. The record
-takes $20 + 4\lceil N^2/8 \rceil$ bytes if the board is packed, or $20 + 4N^2$ bytes
-if it is not, rounded up to a multiple of 16.
+\texttt{push\_snapshot} first checks if every cell can be packed. It calls \texttt{pack\_board\_encode\_tile} for each cell, 
+so it uses a 16-byte frame during the check. This frame is removed before the record is made.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{8(sp)} & saved \texttt{s0} & current cell address \\ \cline{2-2}
+\texttt{4(sp)} & saved \texttt{s1} & remaining cells \\ \cline{2-2}
+\texttt{0(sp)} & list head & address of \texttt{undo\_head} or \texttt{redo\_head}, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+If there is no old record to reuse, it lowers \texttt{sp} and leaves the record below on
+the stack. The record takes $20 + 4\lceil N^2/8 \rceil$ bytes if the board is packed, or
+$20 + 4N^2$ bytes if it is not, rounded up to a multiple of 16.
 
 \begin{center}
 \renewcommand{\arraystretch}{1.3}
@@ -191,19 +203,53 @@ if it is not, rounded up to a multiple of 16.
 \end{tabular}
 \end{center}
 
-\subsubsection*{\texttt{restore\_linked\_snapshot}, \texttt{discard\_snapshot} and
-\texttt{clear\_history} (no frame)}
+If the board is packed, it uses another 16-byte frame while it calls
+\texttt{pack\_board}, with only \texttt{ra} saved at \texttt{12(sp)}. This frame is below
+any new record, so removing it does not remove the record.
 
-These functions use only \texttt{a} and \texttt{t} registers and never change
-\texttt{sp}. \texttt{restore\_linked\_snapshot} keeps \texttt{ra} in \texttt{a7}
-while it calls \texttt{unpack\_board}. It ends with a jump to
-\texttt{discard\_snapshot} instead of a function call, so \texttt{ra} does not change.
+\clearpage
 
-\subsubsection*{\texttt{pack\_board} and \texttt{unpack\_board} (no frame)}
+\subsubsection*{\texttt{restore\_linked\_snapshot} (16 bytes)}
 
-These functions each call one small helper that encodes or decodes a cell. They
-keep \texttt{ra} in \texttt{a6}, which the helpers do not change, and use only
-\texttt{a} and \texttt{t} registers, so there is no frame.
+It only uses this frame when the record is packed, because that is when it calls
+\texttt{unpack\_board}. It ends with a jump to \texttt{discard\_snapshot} instead of a
+function call, so \texttt{ra} does not change.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{12(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{8(sp)} & list head & address of \texttt{undo\_head} or \texttt{redo\_head} \\ \cline{2-2}
+\texttt{4(sp)} & unused & padding \\ \cline{2-2}
+\texttt{0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
+
+\subsubsection*{\texttt{discard\_snapshot} and \texttt{clear\_history} (no frame)}
+
+These functions call no other function and use only \texttt{a} and \texttt{t} registers,
+so there is nothing to save.
+
+\subsubsection*{\texttt{pack\_board} and \texttt{unpack\_board} (32 bytes)}
+
+These functions each call one small helper that encodes or decodes a cell, so they must
+save \texttt{ra}. They use the same frame.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{r|c|l}
+\multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
+\cline{2-2}
+\texttt{28(sp)} & saved \texttt{ra} & return address \\ \cline{2-2}
+\texttt{24(sp)} & saved \texttt{s0} & current cell address \\ \cline{2-2}
+\texttt{20(sp)} & saved \texttt{s1} & address of the packed words \\ \cline{2-2}
+\texttt{16(sp)} & saved \texttt{s2} & total cell count ($N \times N$) \\ \cline{2-2}
+\texttt{12(sp)} & saved \texttt{s3} & cell index \\ \cline{2-2}
+\texttt{8(sp)--0(sp)} & unused & padding, \texttt{sp} points here \\ \cline{2-2}
+\end{tabular}
+\end{center}
 
 \subsubsection*{\texttt{pack\_board\_encode\_tile} and \texttt{unpack\_board\_decode\_tile} (no frame)}
 
