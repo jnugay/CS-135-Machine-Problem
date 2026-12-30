@@ -205,9 +205,18 @@ These functions each call one small helper that encodes or decodes a cell. They
 keep \texttt{ra} in \texttt{a6}, which the helpers do not change, and use only
 \texttt{a} and \texttt{t} registers, so there is no frame.
 
+\subsubsection*{\texttt{pack\_board\_encode\_tile} and \texttt{unpack\_board\_decode\_tile} (no frame)}
+
+These are helper functions called by \texttt{push\_snapshot}, \texttt{pack\_board}, and \texttt{unpack\_board}. They make no nested calls, keep \texttt{ra} untouched, and use only \texttt{a} and \texttt{t} registers, so there is nothing to save.
+
 \clearpage
 
 \subsection*{Functions in \texttt{graphics.s}}
+
+\subsubsection*{\texttt{poll\_key} (no frame)}
+
+\texttt{poll\_key} calls no other function and uses only \texttt{a} and
+\texttt{t} registers, so there is nothing to save.
 
 \subsubsection*{\texttt{render\_board} (64 bytes)}
 \texttt{render\_board} calls its internal drawing helpers so it allocates a 64-byte frame.
@@ -302,6 +311,9 @@ keep \texttt{ra} in \texttt{a6}, which the helpers do not change, and use only
 \cline{2-2}
 \end{tabular}
 \end{center}
+
+\subsubsection*{\texttt{render\_board\_draw\_tile}, \texttt{render\_board\_draw\_hint}, \texttt{render\_board\_draw\_glyph}, and \\ \texttt{render\_board\_fill\_rectangle} (no frame)}
+These are frameless helper functions used by \texttt{render\_board} and \texttt{animate\_move}. In order, their return addresses are stored directly in \texttt{ra}, \texttt{ra}, \texttt{t5}, and \texttt{t6}. \texttt{render\_board\_fill\_rectangle} and \texttt{render\_board\_draw\_hint} use \texttt{a} and \texttt{t} registers. \texttt{render\_board\_draw\_glyph} and \texttt{render\_board\_draw\_tile} also use the \texttt{s} registers (\texttt{s7}--\texttt{s11}) as a buffer. Changing \texttt{s7}--\texttt{s11} is safe because both outer functions save them on entry and restore them before returning.
 
 \clearpage
 
@@ -476,7 +488,7 @@ $2^1$ to $2^{13}$ & Numbered tile (\texttt{2} to \texttt{8192}) & \texttt{1} to 
 
 \item \textbf{Update history on moves.} In \texttt{main\_move}, \texttt{main} pushes the pre-move state onto \texttt{undo\_head} before calling \texttt{make\_move}. If the board changed, the snapshot stays on \texttt{undo\_head} and moves the entire \texttt{redo\_head} chain into \texttt{hist\_free}. If nothing moved, it discards the speculative pre-move snapshot without changing the logical undo/redo history.
 
-\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main} and the target list is non-empty, the current state is pushed onto the opposite list and then the target list is called.
+\item \textbf{Undo and redo.} If a player presses \texttt{U} or \texttt{R} in \texttt{main} and the target list is non-empty, the current state is pushed onto the opposite list and then the newest record in the target list is restored.
 
 \item \textbf{Restore and recycle.} Open the most recent saved game state and restore the game state (board, score, seed, etc.). Once restored, hand that used save slot to \texttt{hist\_free}, then jump back to the main game.
 \end{enumerate}
