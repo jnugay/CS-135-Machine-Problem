@@ -58,6 +58,7 @@ str_final: .asciz "FINAL SCORE: "
 str_hint: .asciz "HINT: "
 str_hint_none: .asciz "NONE"
 str_error: .asciz "ERROR: invalid input!\n"
+str_prompt: .asciz "Enter N (2 to 16): "
 
 str_game_over_banner: .asciz "GAME OVER\n"
 str_game_over_close: .asciz "No valid moves remaining.\n"
@@ -74,6 +75,8 @@ main:
     # check if live mode (then use MMIO) or not (then use I/O)
     li t0, 1
     beq a0, t0, main_set_live
+    li t0, -2
+    beq a0, t0, main_generate # -2 = new board, but normal input and no drawing
     bnez a0, main_check_n
    
     li a7, 5
@@ -85,8 +88,50 @@ main_set_live:
     la t0, live_mode
     li t1, 1
     sw t1, 0(t0)
+
+main_generate: # modes 1 and -2: make a new board with two starting tiles
+    la a0, str_prompt
+    li a7, 4
+    ecall
     li a7, 5
-    ecall   
+    ecall
+    li t0, 2
+    blt a0, t0, main_generate # ask again until N is 2 to 16
+    li t0, 16
+    bgt a0, t0, main_generate
+    la t0, board_n
+    sw a0, 0(t0)
+
+    li a7, 30 # syscall for system time, a0 = lower 32 bits
+    ecall
+    slli a0, a0, 1 # keep the lower 31 bits
+    srli a0, a0, 1
+    la t0, seed
+    sw a0, 0(t0)
+    la t0, spawn_mode
+    li t1, 1 # moves always spawn tiles in these modes
+    sw t1, 0(t0)
+
+    li s0, 2 # s0 = starting tiles left, the board is already empty
+main_generate_tile:
+    la a0, board
+    la t0, board_n
+    lw a1, 0(t0)
+    jal ra, spawn_tile # returns a0 = empty cells to skip, a1 = 2 or 4
+    la t1, board # t1 = current cell
+main_generate_find:
+    lw t0, 0(t1)
+    bnez t0, main_generate_next # not empty
+    beqz a0, main_generate_place # this is the chosen cell
+    addi a0, a0, -1
+main_generate_next:
+    addi t1, t1, 4
+    j main_generate_find
+main_generate_place:
+    sw a1, 0(t1)
+    addi s0, s0, -1
+    bnez s0, main_generate_tile
+    j main_cells_ok # skip reading seed, spawn flag and cells
    
 main_check_n:
     li t0, 2 # smallest N = 2
