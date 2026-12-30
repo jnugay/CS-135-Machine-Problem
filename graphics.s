@@ -4,8 +4,8 @@
     color_text: .word 0x00000000#text 
     color_background: .word 0x00FAF8EF #board background
     color_empty: .word 0x00CDC1B4 # empty cell (.)
-    color_wall: .word 0x003C3A32 # wall (#)
-    color_portal: .word 0x008A2BE2 #portal (@)
+    color_wall: .word 0x00C98272# wall (#)
+    color_portal: .word 0x00C299F0#portal (@)
     color_hint: .word 0x0000FFFF #FIXED cyan, edge of the board
     color_arrow: .word 0x00FFFFFF #FIXED white, controls
     color_tiles: #(2^n tiles)
@@ -20,7 +20,7 @@
         .word 0x00EDC850 # 512
         .word 0x00EDC53F # 1024
         .word 0x00EDC22E # 2048
-        .word 0x003C3A32 # 2048 + 
+        .word 0x00EDBF1D# 2048 + 
 
 # draw numbers/symbols using 0 (not filled) and 1 (filled)in a 3x5 grid (grid size can be anything <= 32)
 glyph_digits:
@@ -300,13 +300,24 @@ render_board_extract_digit:
     addi t2, t2, 1 # increment digit count
     bnez t0, render_board_extract_digit
     
-    # if scale 2 doesnt fit, move to 1
+render_board_digit_scale_check:
+    li t0, 1
+    ble s11, t0, render_board_digit_scale_validated # min scale = 1
+    
+    # if scale doesnt fit, drop down 
     li t3, 5 # pitch = 5*scale
     mul t3, t3, s11 
     mul t4, t2, t3 # total width = count * pitch
     sub t4, t4, s11 # minus trailing gap
+    bgt t4, s4, render_board_digit_scale_drop
+    
+    # check height 
+    slli t4, s11, 3 # t4 = height = 8 * scale
     ble t4, s4, render_board_digit_scale_validated
-    li s11, 1 # shrink to scale 1
+    
+render_board_digit_scale_drop: 
+    addi s11, s11, -1 # drop scale 1 at a time (4->3->2->1)
+    j render_board_digit_scale_check
     
 render_board_digit_scale_validated:
     li t3, 5
