@@ -11,6 +11,34 @@ Ugay, John Edward N.
 \LARGE\textbf{CMSC 135 MP: 2048 with Portals \\ Documentation}
 \end{center}
 
+\section*{How to Run}
+
+Open the \texttt{.asm} file in RARS v1.6 and assemble it. The first number typed in Run I/O
+picks the mode:
+
+\begin{itemize}
+\item \textbf{\texttt{2} to \texttt{16}:} normal input. This number is $N$, followed by the
+seed, spawn mode, cells, and commands.
+\item \textbf{\texttt{1}:} live mode with the bitmap and keyboard. It asks for $N$ and makes a
+new board.
+\item \textbf{\texttt{-2}:} makes a new board like live mode, but uses normal input and no bitmap.
+\end{itemize}
+
+To play in live mode:
+
+\begin{enumerate}
+\item Open \textbf{Tools $>$ Bitmap Display}. Set the unit width and height to 1, the display
+width and height to 256, and the base address to \texttt{0x10040000 (heap)}. Click
+\textbf{Connect to Program}.
+\item Open \textbf{Tools $>$ Keyboard and Display MMIO Simulator} and click \textbf{Connect to
+Program}.
+\item Run the program, then type \texttt{1} and $N$ in Run I/O.
+\item Press \texttt{W}, \texttt{A}, \texttt{S}, \texttt{D}, \texttt{U}, \texttt{R}, \texttt{H},
+or \texttt{Q} in the keyboard window. For \texttt{H}, type the depth in Run I/O.
+\end{enumerate}
+
+\clearpage
+
 \section*{Stack Frames}
 
 In every stack frame diagram, higher addresses are at the top. Each saved slot holds the old
