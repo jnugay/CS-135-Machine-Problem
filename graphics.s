@@ -54,20 +54,7 @@ render_board:
 # FOR Stack frame documentation, 64 bytes
 # 60 ra | 56 s0 | 52 s1 | 48 s2 | 44 s3 | 40 s4 | 36 s5 | 32 s6 | 28 s7
 # 24 s8 | 20 s9 | 16 s10 | 12 s11 | the rest are padding
-    addi sp, sp, -64
-    sw ra, 60(sp)
-    sw s0, 56(sp)
-    sw s1, 52(sp)
-    sw s2, 48(sp)
-    sw s3, 44(sp)
-    sw s4, 40(sp)
-    sw s5, 36(sp)
-    sw s6, 32(sp)
-    sw s7, 28(sp)
-    sw s8, 24(sp)
-    sw s9, 20(sp)
-    sw s10, 16(sp)
-    sw s11, 12(sp)
+    push_frame
     
     mv s0, a0 # s0 = board address
     mv s1, a1 # s1 = N
@@ -119,20 +106,7 @@ render_board_col:
     jal ra, render_board_draw_hint
 
 render_board_done:
-    lw ra, 60(sp)
-    lw s0, 56(sp)
-    lw s1, 52(sp)
-    lw s2, 48(sp)
-    lw s3, 44(sp)
-    lw s4, 40(sp)
-    lw s5, 36(sp)
-    lw s6, 32(sp)
-    lw s7, 28(sp)
-    lw s8, 24(sp)
-    lw s9, 20(sp)
-    lw s10, 16(sp)
-    lw s11, 12(sp)
-    addi sp, sp, 64
+    pop_frame
     ret
     
 #HELPER FUNCTION, NO SP
@@ -751,8 +725,4 @@ animate_move_foreground_next:
     lw s11, 44(sp)
     addi sp, sp, 96
     ret
-    
-    
-    
- 
     
