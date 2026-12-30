@@ -1,6 +1,7 @@
 \documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
 \usepackage{indentfirst}
+\usepackage{amsmath}
 \begin{document}
 
 \noindent Macatangay, Alyanna Mikaye B. \hfill 12/30/26 \\
@@ -133,20 +134,22 @@ registers, 256 bytes for the \texttt{flags}, and 12 bytes of padding.
 
 \subsection*{\texttt{push\_snapshot} (no frame, may leave a record)}
 
-\texttt{push\_snapshot} calls no other function and uses only \texttt{a} and
-\texttt{t} registers, so it has no temporary frame. When there is no old record
+\texttt{push\_snapshot} calls \texttt{pack\_board} and its encoding helper. It
+keeps \texttt{ra} in \texttt{a7}, which neither of them changes, and uses only
+\texttt{a} and \texttt{t} registers, so it has no temporary frame. When there is no old record
 to reuse, it lowers \texttt{sp} and leaves this history record on the stack. The
-record size is $20 + 4N^2$ bytes, rounded up to a multiple of 16.
+record size is $20 + 4\lceil N^2/8 \rceil$ bytes if the board is packed, or
+$20 + 4N^2$ bytes if it is raw, rounded up to a multiple of 16.
 
 \begin{center}
 \renewcommand{\arraystretch}{1.3}
 \begin{tabular}{r|c|l}
 \multicolumn{1}{r}{Offset} & \multicolumn{1}{c}{Contents} & Used for \\
 \cline{2-2}
-\texttt{20(sp)} and up & board copy & $N \times N$ cells, 4 bytes each, then padding \\ \cline{2-2}
+\texttt{20(sp)} and up & board copy & packed (4 bits per cell) or raw (4 bytes per cell), then padding \\ \cline{2-2}
 \texttt{16(sp)} & seed & saved seed \\ \cline{2-2}
 \texttt{12(sp)} & score & saved score \\ \cline{2-2}
-\texttt{8(sp)} & format & 1 (raw words) \\ \cline{2-2}
+\texttt{8(sp)} & format & 0 (packed) or 1 (raw) \\ \cline{2-2}
 \texttt{4(sp)} & record size & size of this record in bytes \\ \cline{2-2}
 \texttt{0(sp)} & next record & address of the next record, \texttt{sp} points here \\ \cline{2-2}
 \end{tabular}
@@ -156,13 +159,15 @@ record size is $20 + 4N^2$ bytes, rounded up to a multiple of 16.
 \texttt{clear\_history} (no frame)}
 
 These functions use only \texttt{a} and \texttt{t} registers and never change
-\texttt{sp}. \texttt{restore\_linked\_snapshot} ends with a jump to
+\texttt{sp}. \texttt{restore\_linked\_snapshot} keeps \texttt{ra} in \texttt{a7}
+while it calls \texttt{unpack\_board}. It ends with a jump to
 \texttt{discard\_snapshot} instead of a function call, so \texttt{ra} does not change.
 
-\subsection*{\texttt{pack\_board} and \texttt{unpack\_board}(no frame)}
+\subsection*{\texttt{pack\_board} and \texttt{unpack\_board} (no frame)}
 
-These functions call no other functions and use only the \texttt{a} and
-\texttt{t} registers, so there is nothing to save.
+These functions each call one small helper that encodes or decodes a cell. They
+keep \texttt{ra} in \texttt{a6}, which the helpers do not change, and use only
+\texttt{a} and \texttt{t} registers, so there is no frame.
 
 \subsection*{\texttt{render\_board} (64 bytes)}
 \texttt{render\_board} calls its internal drawing helpers so it allocates a 64-byte frame.
@@ -304,11 +309,11 @@ Bit & Meaning when set & Purpose \\
 \subsection*{Steps}
 
 \begin{enumerate}
-    \item \textbf{Find the portals.} Before the first board traversal (pass 1), initialize the portal row registers to and scan the board row by row. Set all flag bytes to \texttt{0}, and whenever a portal is found, save its row and column in the saved registers. Teleportation only works if the board has exactly 2 portals.
+    \item \textbf{Find the portals.} Before any line slides, initialize the portal row registers to \texttt{-1} and scan the board row by row. Set all flag bytes to \texttt{0}, and whenever a portal is found, save its row and column in the saved registers. Teleportation only works if the board has exactly 2 portals.
 
-    \item \textbf{Slide every line.} Slide every line during pass 1. Walls and portals both block movement and act as fixed boundaries, so tiles cannot merge across them. Tiles slide left and merge during pass 1 using the slide loop if they have the same value and no boundary between them. This means tiles waiting behind a portal slide and merge with each other first before any tile enters a portal.
+    \item \textbf{Slide one line.} Starting with the first line, tiles slide left and merge if they have the same value and no boundary between them. Walls and portals both block movement and act as fixed boundaries, so tiles cannot merge across them. This means tiles waiting behind a portal in this line slide and merge with each other first before any of them enters a portal.
 
-    \item \textbf{Look for a tile to teleport.} Proceed only after every row has finished sliding and merging in pass 1. If the board has two portals, proceed with the second board traversal (pass 2). Scan it row by row, from left to right. At each portal, check the cell to its right. Skip the portal if that cell is out of bounds, has no positive tile (empty tile, wall, or portal), or if its tile already has bit \texttt{1} set, as transfer is not allowed. Otherwise, take note of the positive tile.
+    \item \textbf{Look for a tile to teleport.} If the board has two portals, scan the same line from left to right. At each portal, check the cell to its right. Skip the portal if that cell is out of bounds, has no positive tile (empty tile, wall, or portal), or if its tile already has bit \texttt{1} set, as transfer is not allowed. Otherwise, take note of the positive tile.
 
     \item \textbf{Find the exit.} Look up the paired portal coordinates. Start at the cell to the left of the paired portal and skip any adjacent portal; that cell is the exit. The transfer is blocked if the exit is outside the board, is a wall, is the tile's own cell, or holds a tile that it cannot merge with (different value, or either tile already has bit \texttt{0} set).
 
@@ -317,9 +322,76 @@ Bit & Meaning when set & Purpose \\
     \item \textbf{Update the flags.} A teleported tile placed into an empty cell gets bit \texttt{1} set, keeping bit \texttt{0} if it had already merged. A tile that merged after teleporting combines both tiles' flags, preventing them from merging or teleporting again. The source cell and its flag byte are cleared to \texttt{0}.
 
     \item \textbf{Repeat.} After a successful transfer, the source line slides left again to recompact the gap behind the portal, and the same portal is checked again for another waiting tile that may have slid into place. Only when the transfer is blocked or no eligible tile remains does the scan continue to the next column.
+
+    \item \textbf{Go to the next line.} When the scan reaches the end of the line, repeat from step 2 with the next line, until every line is done.
 \end{enumerate}
 
 Every successful transfer permanently flips the tile to bit \texttt{1} for the rest of the move. This ensures that the move always terminates and does not get stuck in an endless loop.
+
+\subsection*{Our reading of Section 2.3}
+
+Section 2.3 says to process lines in natural order and to ``resolve non-teleporting
+slides within each line before its portal transfers.'' Two parts of this sentence
+can be read in more than one way, and each reading can give a different board.
+
+\subsubsection*{1. Do equal tiles merge before they enter a portal?}
+
+The term ``non-teleporting slides'' is not defined, so it can mean either of these:
+
+\begin{itemize}
+\item \textbf{The normal sliding step (our choice).} Every tile in the line slides
+and merges first, even if it is beside a portal. The two 2s below merge into a 4,
+and the 4 then enters the portal.
+\item \textbf{Only the tiles that will not teleport.} A tile that is about to enter
+a portal is left out of the slide. The two 2s do not merge with each other, and
+they enter the portal one at a time.
+\end{itemize}
+
+\begin{center}
+\frenchspacing
+\begin{tabular}{c@{\hspace{3em}}c@{\hspace{3em}}c}
+Before \texttt{A} & Our choice & Other reading \\[4pt]
+\texttt{@ . 2 2} & \texttt{@ . . .} & \texttt{@ . . .} \\
+\texttt{. . . .} & \texttt{. . . .} & \texttt{. . . .} \\
+\texttt{2 . @ .} & \texttt{2 4 @ .} & \texttt{4 2 @ .} \\
+\texttt{. . . .} & \texttt{. . . .} & \texttt{. . . .} \\
+\end{tabular}
+\end{center}
+
+We chose the first reading because Section 2.2 says that adjacent equal tiles merge
+when they slide, and it gives no exception for tiles beside a portal. The program
+also cannot know that a tile will teleport until it checks the exit, and that check
+is already part of the transfer.
+
+\subsubsection*{2. When do the portal transfers of a line happen?}
+
+The phrase ``within each line before its portal transfers'' can also mean either of
+these:
+
+\begin{itemize}
+\item \textbf{Line by line (our choice).} Each line slides and finishes its portal
+transfers before the next line starts.
+\item \textbf{All lines first.} Every line slides, and the portal transfers start
+only after the last line is done.
+\end{itemize}
+
+These differ when the exit is in a line that has not moved yet. Below, the 2 tries
+to leave the portal in the last line. In our choice, the 8 has not moved yet, so it
+blocks the exit and the 2 stays. In the other reading, the 8 has already moved
+away, so the 2 can go through.
+
+\begin{center}
+\frenchspacing
+\begin{tabular}{c@{\hspace{3em}}c@{\hspace{3em}}c}
+Before \texttt{A} & Our choice & Other reading \\[4pt]
+\texttt{. . .} & \texttt{. . .} & \texttt{. . .} \\
+\texttt{@ . 2} & \texttt{@ 2 .} & \texttt{@ . .} \\
+\texttt{. 8 @} & \texttt{8 . @} & \texttt{8 2 @} \\
+\end{tabular}
+\end{center}
+
+We chose line by line because the section says to process the lines in order, and
+it pairs each line's slide with that same line's transfers.
 
 \clearpage
 
